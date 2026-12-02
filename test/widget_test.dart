@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_academy_manager/data/repositories/music_academy_repository.dart';
 import 'package:music_academy_manager/data/services/database_service.dart';
