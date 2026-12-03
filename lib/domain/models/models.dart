@@ -94,6 +94,98 @@ enum PaymentStatus {
   };
 }
 
+enum BillingCycleStatus {
+  planned,
+  active,
+  completed;
+
+  String get label => switch (this) {
+    BillingCycleStatus.planned => 'Planeado',
+    BillingCycleStatus.active => 'En curso',
+    BillingCycleStatus.completed => 'Completado',
+  };
+
+  String get dbValue => name;
+
+  static BillingCycleStatus fromString(String value) {
+    return switch (value) {
+      'planned' => BillingCycleStatus.planned,
+      'completed' => BillingCycleStatus.completed,
+      _ => BillingCycleStatus.active,
+    };
+  }
+}
+
+class PeriodHelper {
+  static const List<String> spanishMonths = [
+    'Enero',
+    'Febrero',
+    'Marzo',
+    'Abril',
+    'Mayo',
+    'Junio',
+    'Julio',
+    'Agosto',
+    'Septiembre',
+    'Octubre',
+    'Noviembre',
+    'Diciembre',
+  ];
+
+  static String currentMonthIso() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  static String monthFromIsoDate(String isoDate) {
+    final trimmed = isoDate.trim();
+    if (trimmed.length >= 7 && trimmed[4] == '-') {
+      final year = int.tryParse(trimmed.substring(0, 4));
+      final month = int.tryParse(trimmed.substring(5, 7));
+      if (year != null && month != null && month >= 1 && month <= 12) {
+        return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}';
+      }
+    }
+    return currentMonthIso();
+  }
+
+  static String addMonths(String ym, int delta) {
+    final parts = ym.split('-');
+    if (parts.length != 2) return currentMonthIso();
+    final year = int.tryParse(parts[0]) ?? DateTime.now().year;
+    final month = int.tryParse(parts[1]) ?? DateTime.now().month;
+    final target = DateTime(year, month + delta, 1);
+    return '${target.year}-${target.month.toString().padLeft(2, '0')}';
+  }
+
+  static String formatMonth(String ym) {
+    final parts = ym.split('-');
+    if (parts.length != 2) return ym;
+    final year = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    if (year == null || month == null || month < 1 || month > 12) return ym;
+    return '${spanishMonths[month - 1]} $year';
+  }
+
+  static String defaultStartDateForMonth(String ym) {
+    final parts = ym.split('-');
+    if (parts.length != 2) return DateFormat('yyyy-MM-dd').format(DateTime.now());
+    return '${parts[0]}-${parts[1]}-01';
+  }
+
+  static String computeEndTime(String startTime, int durationMinutes) {
+    final parts = startTime.trim().split(':');
+    if (parts.length != 2) return startTime;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return startTime;
+    final totalMinutes = (hour * 60 + minute + durationMinutes) % (24 * 60);
+    final endH = (totalMinutes ~/ 60).toString().padLeft(2, '0');
+    final endM = (totalMinutes % 60).toString().padLeft(2, '0');
+    return '$endH:$endM';
+  }
+}
+
 class CopFormatter {
   static final NumberFormat _copDecimalFormat = NumberFormat.decimalPattern(
     'es_CO',
@@ -123,6 +215,7 @@ class AcademySettings {
     required this.paymentInstructions,
     required this.defaultMonthlyClasses,
     this.onboardingCompleted = false,
+    this.planningStartMonth = '',
   });
 
   final String academyName;
@@ -133,6 +226,7 @@ class AcademySettings {
   final String paymentInstructions;
   final int defaultMonthlyClasses;
   final bool onboardingCompleted;
+  final String planningStartMonth;
 
   factory AcademySettings.defaults() {
     return const AcademySettings(
@@ -144,6 +238,7 @@ class AcademySettings {
       paymentInstructions: 'Nequi / Daviplata / Transferencia Bancolombia',
       defaultMonthlyClasses: 4,
       onboardingCompleted: false,
+      planningStartMonth: '',
     );
   }
 
@@ -156,6 +251,7 @@ class AcademySettings {
     String? paymentInstructions,
     int? defaultMonthlyClasses,
     bool? onboardingCompleted,
+    String? planningStartMonth,
   }) {
     return AcademySettings(
       academyName: academyName ?? this.academyName,
@@ -167,6 +263,7 @@ class AcademySettings {
       defaultMonthlyClasses:
           defaultMonthlyClasses ?? this.defaultMonthlyClasses,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
+      planningStartMonth: planningStartMonth ?? this.planningStartMonth,
     );
   }
 
@@ -180,6 +277,7 @@ class AcademySettings {
       'payment_instructions': paymentInstructions,
       'default_monthly_classes': defaultMonthlyClasses,
       'onboarding_completed': onboardingCompleted ? 1 : 0,
+      'planning_start_month': planningStartMonth,
     };
   }
 
@@ -201,6 +299,85 @@ class AcademySettings {
           'Nequi / Daviplata / Transferencia',
       defaultMonthlyClasses: (map['default_monthly_classes'] as int?) ?? 4,
       onboardingCompleted: (map['onboarding_completed'] as num? ?? 0).toInt() == 1,
+      planningStartMonth: (map['planning_start_month'] as String?) ?? '',
+    );
+  }
+}
+
+class Room {
+  const Room({
+    required this.id,
+    required this.name,
+    this.colorHex = '#3949AB',
+    this.isActive = true,
+    this.sortOrder = 0,
+  });
+
+  final int id;
+  final String name;
+  final String colorHex;
+  final bool isActive;
+  final int sortOrder;
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id > 0) 'id': id,
+      'name': name,
+      'color_hex': colorHex,
+      'is_active': isActive ? 1 : 0,
+      'sort_order': sortOrder,
+    };
+  }
+
+  factory Room.fromMap(Map<String, dynamic> map) {
+    return Room(
+      id: (map['id'] as num).toInt(),
+      name: map['name'] as String? ?? 'Salón 1',
+      colorHex: map['color_hex'] as String? ?? '#3949AB',
+      isActive: (map['is_active'] as num? ?? 1).toInt() == 1,
+      sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class StudentInstrument {
+  const StudentInstrument({
+    required this.id,
+    required this.studentId,
+    required this.instrument,
+    required this.teacherId,
+    this.customTeacherRate,
+    this.teacherName,
+    this.teacherIsOwner = true,
+  });
+
+  final int id;
+  final int studentId;
+  final String instrument;
+  final int teacherId;
+  final double? customTeacherRate;
+  final String? teacherName;
+  final bool teacherIsOwner;
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id > 0) 'id': id,
+      'student_id': studentId,
+      'instrument': instrument,
+      'teacher_id': teacherId,
+      'custom_teacher_rate': customTeacherRate,
+    };
+  }
+
+  factory StudentInstrument.fromMap(Map<String, dynamic> map) {
+    return StudentInstrument(
+      id: (map['id'] as num?)?.toInt() ?? 0,
+      studentId: (map['student_id'] as num?)?.toInt() ?? 0,
+      instrument: map['instrument'] as String? ?? 'Guitarra',
+      teacherId: (map['teacher_id'] as num?)?.toInt() ?? 1,
+      customTeacherRate: (map['custom_teacher_rate'] as num?)?.toDouble(),
+      teacherName: map['teacher_name'] as String?,
+      teacherIsOwner: (map['teacher_is_owner'] as num? ?? 1).toInt() == 1,
     );
   }
 }
@@ -262,6 +439,10 @@ class BillingCycle {
     required this.amountPaid,
     required this.startDate,
     this.isActive = true,
+    this.periodMonth = '',
+    this.status = BillingCycleStatus.active,
+    this.basePrice,
+    this.discountPercent = 0.0,
   });
 
   final int id;
@@ -274,7 +455,16 @@ class BillingCycle {
   final double amountPaid;
   final String startDate;
   final bool isActive;
+  final String periodMonth;
+  final BillingCycleStatus status;
+  final double? basePrice;
+  final double discountPercent;
 
+  String get resolvedPeriodMonth =>
+      periodMonth.isNotEmpty
+          ? periodMonth
+          : PeriodHelper.monthFromIsoDate(startDate);
+  double get resolvedBasePrice => basePrice ?? totalPrice;
   int get classesRemaining => (totalClasses - classesTaken).clamp(0, 9999);
   double get balanceDue => (totalPrice - amountPaid).clamp(0.0, double.infinity);
   bool get isPackCompleted => classesRemaining == 0;
@@ -309,10 +499,17 @@ class BillingCycle {
       'amount_paid': amountPaid,
       'start_date': startDate,
       'is_active': isActive ? 1 : 0,
+      'period_month': resolvedPeriodMonth,
+      'status': status.dbValue,
+      'base_price': resolvedBasePrice,
+      'discount_percent': discountPercent,
     };
   }
 
   factory BillingCycle.fromMap(Map<String, dynamic> map) {
+    final startDate = map['start_date'] as String? ?? '';
+    final isActive = (map['is_active'] as num? ?? 1).toInt() == 1;
+    final rawTotalPrice = (map['total_price'] as num?)?.toDouble() ?? 0.0;
     return BillingCycle(
       id: (map['id'] as num).toInt(),
       studentId: (map['student_id'] as num).toInt(),
@@ -322,10 +519,19 @@ class BillingCycle {
       ),
       totalClasses: (map['total_classes'] as num?)?.toInt() ?? 4,
       classesTaken: (map['classes_taken'] as num?)?.toInt() ?? 0,
-      totalPrice: (map['total_price'] as num?)?.toDouble() ?? 0.0,
+      totalPrice: rawTotalPrice,
       amountPaid: (map['amount_paid'] as num?)?.toDouble() ?? 0.0,
-      startDate: map['start_date'] as String? ?? '',
-      isActive: (map['is_active'] as num? ?? 1).toInt() == 1,
+      startDate: startDate,
+      isActive: isActive,
+      periodMonth:
+          (map['period_month'] as String?)?.isNotEmpty == true
+              ? map['period_month'] as String
+              : PeriodHelper.monthFromIsoDate(startDate),
+      status: BillingCycleStatus.fromString(
+        map['status'] as String? ?? (isActive ? 'active' : 'completed'),
+      ),
+      basePrice: (map['base_price'] as num?)?.toDouble() ?? rawTotalPrice,
+      discountPercent: (map['discount_percent'] as num?)?.toDouble() ?? 0.0,
     );
   }
 }
@@ -347,9 +553,13 @@ class Student {
     required this.generalNotes,
     this.isActive = true,
     required this.createdAt,
+    this.isScholarship = false,
+    this.scholarshipPercent = 0.0,
+    this.scholarshipReason = '',
     this.teacherName,
     this.teacherIsOwner = true,
     this.activeCycle,
+    this.enrolledInstruments = const [],
   });
 
   final int id;
@@ -367,14 +577,57 @@ class Student {
   final String generalNotes;
   final bool isActive;
   final String createdAt;
+  final bool isScholarship;
+  final double scholarshipPercent;
+  final String scholarshipReason;
 
   // Joined / hydrated fields
   final String? teacherName;
   final bool teacherIsOwner;
   final BillingCycle? activeCycle;
+  final List<StudentInstrument> enrolledInstruments;
+
+  bool get isFullScholarship => isScholarship && scholarshipPercent >= 100;
+  bool get hasPartialScholarship =>
+      isScholarship && scholarshipPercent > 0 && scholarshipPercent < 100;
+
+  String get scholarshipBadgeLabel {
+    if (!isScholarship) return '';
+    if (scholarshipPercent >= 100) return 'Becado 100%';
+    return 'Beca ${scholarshipPercent.round()}%';
+  }
+
+  double get netDefaultPrice {
+    if (!isScholarship || scholarshipPercent <= 0) return defaultPrice;
+    final pct = scholarshipPercent.clamp(0.0, 100.0);
+    return (defaultPrice * (1.0 - pct / 100.0)).roundToDouble();
+  }
+
+  List<String> get instrumentList {
+    if (enrolledInstruments.isNotEmpty) {
+      final seen = <String>{};
+      final list = <String>[];
+      for (final item in enrolledInstruments) {
+        final name = item.instrument.trim();
+        if (name.isNotEmpty && seen.add(name)) {
+          list.add(name);
+        }
+      }
+      if (list.isNotEmpty) return list;
+    }
+    final split =
+        instrument
+            .split(' + ')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+    return split.isNotEmpty ? split : ['Guitarra'];
+  }
+
+  String get instrumentsSummary => instrumentList.join(' + ');
 
   double get pricePerClass =>
-      defaultPackSize > 0 ? defaultPrice / defaultPackSize : defaultPrice;
+      defaultPackSize > 0 ? netDefaultPrice / defaultPackSize : netDefaultPrice;
 
   String get contactPhone =>
       phone.trim().isNotEmpty ? phone.trim() : guardianPhone.trim();
@@ -408,12 +661,16 @@ class Student {
       'general_notes': generalNotes,
       'is_active': isActive ? 1 : 0,
       'created_at': createdAt,
+      'is_scholarship': isScholarship ? 1 : 0,
+      'scholarship_percent': scholarshipPercent,
+      'scholarship_reason': scholarshipReason,
     };
   }
 
   factory Student.fromMap(
     Map<String, dynamic> map, {
     BillingCycle? activeCycle,
+    List<StudentInstrument> enrolledInstruments = const [],
   }) {
     return Student(
       id: (map['id'] as num).toInt(),
@@ -433,9 +690,14 @@ class Student {
       generalNotes: map['general_notes'] as String? ?? '',
       isActive: (map['is_active'] as num? ?? 1).toInt() == 1,
       createdAt: map['created_at'] as String? ?? '',
+      isScholarship: (map['is_scholarship'] as num? ?? 0).toInt() == 1,
+      scholarshipPercent:
+          (map['scholarship_percent'] as num?)?.toDouble() ?? 0.0,
+      scholarshipReason: map['scholarship_reason'] as String? ?? '',
       teacherName: map['teacher_name'] as String?,
       teacherIsOwner: (map['teacher_is_owner'] as num? ?? 1).toInt() == 1,
       activeCycle: activeCycle,
+      enrolledInstruments: enrolledInstruments,
     );
   }
 }
@@ -518,6 +780,7 @@ class ClassSession {
     required this.homework,
     required this.teacherRate,
     required this.teacherPaid,
+    this.advanceId,
     this.studentName,
     this.instrument,
     this.teacherName,
@@ -535,6 +798,7 @@ class ClassSession {
   final String homework;
   final double teacherRate;
   final bool teacherPaid;
+  final int? advanceId;
 
   // Joined fields
   final String? studentName;
@@ -555,10 +819,14 @@ class ClassSession {
       'homework': homework,
       'teacher_rate': teacherRate,
       'teacher_paid': teacherPaid ? 1 : 0,
+      'instrument': instrument ?? '',
+      'advance_id': advanceId,
     };
   }
 
   factory ClassSession.fromMap(Map<String, dynamic> map) {
+    final rawInst = map['instrument'] as String?;
+    final fallbackInst = map['student_instrument'] as String?;
     return ClassSession(
       id: (map['id'] as num).toInt(),
       cycleId: (map['cycle_id'] as num).toInt(),
@@ -571,13 +839,132 @@ class ClassSession {
       homework: map['homework'] as String? ?? '',
       teacherRate: (map['teacher_rate'] as num?)?.toDouble() ?? 0.0,
       teacherPaid: (map['teacher_paid'] as num? ?? 0).toInt() == 1,
+      advanceId: (map['advance_id'] as num?)?.toInt(),
       studentName: map['student_name'] as String?,
-      instrument: map['instrument'] as String?,
+      instrument:
+          (rawInst != null && rawInst.trim().isNotEmpty)
+              ? rawInst
+              : fallbackInst,
       teacherName: map['teacher_name'] as String?,
       modality:
           map['modality'] != null
               ? Modality.fromString(map['modality'] as String)
               : null,
+    );
+  }
+}
+
+class ScheduleEnrollment {
+  const ScheduleEnrollment({
+    required this.id,
+    required this.scheduleId,
+    required this.studentId,
+    this.instrument = '',
+    this.studentName,
+    this.modality,
+    this.classesTaken,
+    this.totalClasses,
+    this.isScholarship = false,
+  });
+
+  final int id;
+  final int scheduleId;
+  final int studentId;
+  final String instrument;
+  final String? studentName;
+  final Modality? modality;
+  final int? classesTaken;
+  final int? totalClasses;
+  final bool isScholarship;
+
+  factory ScheduleEnrollment.fromMap(Map<String, dynamic> map) {
+    return ScheduleEnrollment(
+      id: (map['id'] as num?)?.toInt() ?? 0,
+      scheduleId: (map['schedule_id'] as num?)?.toInt() ?? 0,
+      studentId: (map['student_id'] as num).toInt(),
+      instrument: map['instrument'] as String? ?? '',
+      studentName: map['student_name'] as String?,
+      modality:
+          map['modality'] != null
+              ? Modality.fromString(map['modality'] as String)
+              : null,
+      classesTaken: (map['classes_taken'] as num?)?.toInt(),
+      totalClasses: (map['total_classes'] as num?)?.toInt(),
+      isScholarship: (map['is_scholarship'] as num? ?? 0).toInt() == 1,
+    );
+  }
+}
+
+class ClassSchedule {
+  const ClassSchedule({
+    required this.id,
+    required this.title,
+    required this.dayOfWeek,
+    required this.startTime,
+    required this.endTime,
+    required this.durationMinutes,
+    this.roomId,
+    required this.roomName,
+    required this.teacherId,
+    required this.instrument,
+    this.isActive = true,
+    this.teacherName,
+    this.enrollments = const [],
+  });
+
+  final int id;
+  final String title;
+  final int dayOfWeek;
+  final String startTime;
+  final String endTime;
+  final int durationMinutes;
+  final int? roomId;
+  final String roomName;
+  final int teacherId;
+  final String instrument;
+  final bool isActive;
+  final String? teacherName;
+  final List<ScheduleEnrollment> enrollments;
+
+  String get dayLabel => ScheduleSlot.dayNames[dayOfWeek] ?? 'Lunes';
+  String get shortDayLabel => ScheduleSlot.shortDayNames[dayOfWeek] ?? 'Lun';
+  String get resolvedEndTime =>
+      endTime.trim().isNotEmpty
+          ? endTime.trim()
+          : PeriodHelper.computeEndTime(startTime, durationMinutes);
+  String get timeRangeLabel => '$startTime - $resolvedEndTime';
+  String get displayTitle =>
+      title.trim().isNotEmpty
+          ? title.trim()
+          : (instrument.trim().isNotEmpty ? instrument.trim() : 'Clase grupal');
+
+  factory ClassSchedule.fromMap(
+    Map<String, dynamic> map, {
+    List<ScheduleEnrollment> enrollments = const [],
+  }) {
+    final start = map['start_time'] as String? ?? '16:00';
+    final dur = (map['duration_minutes'] as num?)?.toInt() ?? 60;
+    final rawEnd = map['end_time'] as String? ?? '';
+    return ClassSchedule(
+      id: (map['id'] as num).toInt(),
+      title: map['title'] as String? ?? '',
+      dayOfWeek: (map['day_of_week'] as num?)?.toInt() ?? 1,
+      startTime: start,
+      endTime:
+          rawEnd.trim().isNotEmpty
+              ? rawEnd
+              : PeriodHelper.computeEndTime(start, dur),
+      durationMinutes: dur,
+      roomId: (map['room_id'] as num?)?.toInt(),
+      roomName:
+          (map['resolved_room_name'] as String?) ??
+          (map['room_name'] as String?) ??
+          'Salón 1',
+      teacherId: (map['teacher_id'] as num?)?.toInt() ?? 1,
+      instrument: map['instrument'] as String? ?? 'Guitarra',
+      isActive: (map['is_active'] as num? ?? 1).toInt() == 1,
+      teacherName: map['teacher_name'] as String?,
+      enrollments: enrollments,
     );
   }
 }
@@ -715,6 +1102,56 @@ class Expense {
   }
 }
 
+class TeacherAdvance {
+  const TeacherAdvance({
+    required this.id,
+    required this.teacherId,
+    required this.periodMonth,
+    required this.amount,
+    this.prepaidClassesCount,
+    required this.coversFullMonth,
+    required this.paymentDate,
+    required this.paymentMethod,
+    required this.notes,
+    this.expenseId,
+    this.usedAmount = 0.0,
+  });
+
+  final int id;
+  final int teacherId;
+  final String periodMonth;
+  final double amount;
+  final int? prepaidClassesCount;
+  final bool coversFullMonth;
+  final String paymentDate;
+  final String paymentMethod;
+  final String notes;
+  final int? expenseId;
+  final double usedAmount;
+
+  double get remainingAmount =>
+      (amount - usedAmount).clamp(0.0, double.infinity);
+
+  factory TeacherAdvance.fromMap(
+    Map<String, dynamic> map, {
+    double usedAmount = 0.0,
+  }) {
+    return TeacherAdvance(
+      id: (map['id'] as num).toInt(),
+      teacherId: (map['teacher_id'] as num).toInt(),
+      periodMonth: map['period_month'] as String? ?? '',
+      amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
+      prepaidClassesCount: (map['prepaid_classes_count'] as num?)?.toInt(),
+      coversFullMonth: (map['covers_full_month'] as num? ?? 0).toInt() == 1,
+      paymentDate: map['payment_date'] as String? ?? '',
+      paymentMethod: map['payment_method'] as String? ?? 'Nequi',
+      notes: map['notes'] as String? ?? '',
+      expenseId: (map['expense_id'] as num?)?.toInt(),
+      usedAmount: usedAmount,
+    );
+  }
+}
+
 class TeacherPayrollSummary {
   const TeacherPayrollSummary({
     required this.teacher,
@@ -722,6 +1159,7 @@ class TeacherPayrollSummary {
     required this.unpaidSessions,
     required this.paidSessionsCount,
     required this.paidTotalAmount,
+    this.advances = const [],
   });
 
   final Teacher teacher;
@@ -729,10 +1167,37 @@ class TeacherPayrollSummary {
   final List<ClassSession> unpaidSessions;
   final int paidSessionsCount;
   final double paidTotalAmount;
+  final List<TeacherAdvance> advances;
 
   int get unpaidClassesCount => unpaidSessions.length;
   double get unpaidTotalAmount =>
       unpaidSessions.fold(0.0, (sum, item) => sum + item.teacherRate);
+
+  double get totalAdvancesAmount =>
+      advances.fold(0.0, (sum, item) => sum + item.amount);
+
+  TeacherAdvance? advanceForMonth(String periodMonth) {
+    TeacherAdvance? partial;
+    for (final adv in advances) {
+      if (adv.periodMonth == periodMonth) {
+        if (adv.coversFullMonth) return adv;
+        partial ??= adv;
+      }
+    }
+    return partial;
+  }
+
+  bool isMonthPrepaidInFull(String periodMonth) {
+    return advances.any(
+      (adv) => adv.periodMonth == periodMonth && adv.coversFullMonth,
+    );
+  }
+
+  double remainingAdvanceCreditForMonth(String periodMonth) {
+    return advances
+        .where((adv) => adv.periodMonth == periodMonth && !adv.coversFullMonth)
+        .fold(0.0, (sum, adv) => sum + adv.remainingAmount);
+  }
 }
 
 class FinancialSummary {
@@ -776,5 +1241,15 @@ class MusicInstruments {
     'Saxofón',
     'Iniciación Musical',
     'Teoría / Gramática',
+  ];
+}
+
+class ScholarshipReasons {
+  static const List<String> common = [
+    'Rendimiento / Talento',
+    'Condición económica',
+    'Familiar / Hermano',
+    'Convenio / Iglesia',
+    'Otro',
   ];
 }

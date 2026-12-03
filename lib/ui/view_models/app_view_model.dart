@@ -28,11 +28,26 @@ class AppViewModel extends ChangeNotifier {
   List<Teacher> _teachers = const [];
   List<Teacher> get teachers => _teachers;
 
+  List<Room> _rooms = const [];
+  List<Room> get rooms => _rooms;
+
   List<Student> _students = const [];
   List<Student> get students => _students;
 
   List<ScheduleSlot> _scheduleSlots = const [];
   List<ScheduleSlot> get scheduleSlots => _scheduleSlots;
+
+  List<ClassSchedule> _classSchedules = const [];
+  List<ClassSchedule> get classSchedules => _classSchedules;
+
+  String _selectedPeriodMonth = PeriodHelper.currentMonthIso();
+  String get selectedPeriodMonth => _selectedPeriodMonth;
+
+  List<BillingCycle> _selectedMonthCycles = const [];
+  List<BillingCycle> get selectedMonthCycles => _selectedMonthCycles;
+
+  String? _financeMonthFilter;
+  String? get financeMonthFilter => _financeMonthFilter;
 
   List<TeacherPayrollSummary> _teacherPayrolls = const [];
   List<TeacherPayrollSummary> get teacherPayrolls => _teacherPayrolls;
@@ -70,6 +85,15 @@ class AppViewModel extends ChangeNotifier {
   bool _onlyLowClassesFilter = false;
   bool get onlyLowClassesFilter => _onlyLowClassesFilter;
 
+  String? _instrumentFilter;
+  String? get instrumentFilter => _instrumentFilter;
+
+  bool _onlyScholarshipFilter = false;
+  bool get onlyScholarshipFilter => _onlyScholarshipFilter;
+
+  bool _groupStudentsByInstrument = false;
+  bool get groupStudentsByInstrument => _groupStudentsByInstrument;
+
   String _searchQuery = '';
   String get searchQuery => _searchQuery;
 
@@ -93,6 +117,21 @@ class AppViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setInstrumentFilter(String? instrument) {
+    _instrumentFilter = instrument;
+    notifyListeners();
+  }
+
+  void setOnlyScholarshipFilter(bool value) {
+    _onlyScholarshipFilter = value;
+    notifyListeners();
+  }
+
+  void setGroupStudentsByInstrument(bool value) {
+    _groupStudentsByInstrument = value;
+    notifyListeners();
+  }
+
   void setSearchQuery(String query) {
     _searchQuery = query;
     notifyListeners();
@@ -102,8 +141,40 @@ class AppViewModel extends ChangeNotifier {
     _paymentFilter = null;
     _teacherFilterId = null;
     _onlyLowClassesFilter = false;
+    _instrumentFilter = null;
+    _onlyScholarshipFilter = false;
     _searchQuery = '';
     notifyListeners();
+  }
+
+  Future<void> setSelectedPeriodMonth(String periodMonth) async {
+    if (_selectedPeriodMonth == periodMonth) return;
+    _selectedPeriodMonth = periodMonth;
+    _selectedMonthCycles = await _repository.getCyclesForMonth(periodMonth);
+    notifyListeners();
+  }
+
+  Future<void> shiftSelectedPeriodMonth(int delta) {
+    return setSelectedPeriodMonth(
+      PeriodHelper.addMonths(_selectedPeriodMonth, delta),
+    );
+  }
+
+  Future<void> setFinanceMonthFilter(String? periodMonth) async {
+    _financeMonthFilter = periodMonth;
+    _financialSummary = await _repository.getFinancialSummary(
+      periodMonth: _financeMonthFilter,
+    );
+    notifyListeners();
+  }
+
+  List<String> get activeInstruments {
+    final set = <String>{};
+    for (final s in contextStudents) {
+      set.addAll(s.instrumentList);
+    }
+    final list = set.toList()..sort();
+    return list;
   }
 
   List<Student> get contextStudents {
@@ -121,15 +192,27 @@ class AppViewModel extends ChangeNotifier {
         return false;
       }
       if (_teacherFilterId != null && s.teacherId != _teacherFilterId) {
-        return false;
+        final teachesAny = s.enrolledInstruments.any(
+          (i) => i.teacherId == _teacherFilterId,
+        );
+        if (!teachesAny) return false;
       }
       if (_onlyLowClassesFilter && s.classesRemaining > 1) {
+        return false;
+      }
+      if (_onlyScholarshipFilter && !s.isScholarship) {
+        return false;
+      }
+      if (_instrumentFilter != null &&
+          !s.instrumentList.contains(_instrumentFilter)) {
         return false;
       }
       if (query.isNotEmpty) {
         final matchName = s.fullName.toLowerCase().contains(query);
         final matchGuardian = s.guardianName.toLowerCase().contains(query);
-        final matchInstrument = s.instrument.toLowerCase().contains(query);
+        final matchInstrument = s.instrumentsSummary.toLowerCase().contains(
+          query,
+        );
         final matchTeacher =
             (s.teacherName ?? '').toLowerCase().contains(query);
         if (!matchName && !matchGuardian && !matchInstrument && !matchTeacher) {
@@ -138,6 +221,26 @@ class AppViewModel extends ChangeNotifier {
       }
       return true;
     }).toList();
+  }
+
+  Map<String, List<Student>> get studentsGroupedByInstrument {
+    final grouped = <String, List<Student>>{};
+    for (final student in filteredStudents) {
+      for (final inst in student.instrumentList) {
+        grouped.putIfAbsent(inst, () => []).add(student);
+      }
+    }
+    final sortedKeys = grouped.keys.toList()..sort();
+    return {for (final key in sortedKeys) key: grouped[key]!};
+  }
+
+  BillingCycle? cycleForStudentInMonth(int studentId, String periodMonth) {
+    for (final c in _selectedMonthCycles) {
+      if (c.studentId == studentId && c.resolvedPeriodMonth == periodMonth) {
+        return c;
+      }
+    }
+    return null;
   }
 
   List<Student> get studentsUpToDate =>
@@ -177,6 +280,22 @@ class AppViewModel extends ChangeNotifier {
     }).toList();
   }
 
+  List<ClassSchedule> classSchedulesForDay(int dayOfWeek) {
+    return _classSchedules.where((sched) {
+      if (sched.dayOfWeek != dayOfWeek) return false;
+      if (_teacherFilterId != null && sched.teacherId != _teacherFilterId) {
+        return false;
+      }
+      if (_modalityFilter != null && sched.enrollments.isNotEmpty) {
+        final matchesModality = sched.enrollments.any(
+          (e) => e.modality == _modalityFilter,
+        );
+        if (!matchesModality) return false;
+      }
+      return true;
+    }).toList();
+  }
+
   Student? findStudentById(int id) {
     for (final s in _students) {
       if (s.id == id) return s;
@@ -203,24 +322,30 @@ class AppViewModel extends ChangeNotifier {
       final results = await Future.wait<Object>([
         _repository.getSettings(),
         _repository.getTeachers(),
+        _repository.getRooms(),
         _repository.getStudents(),
         _repository.getScheduleSlots(),
+        _repository.getClassSchedules(),
         _repository.getTeacherPayrollSummaries(),
         _repository.getExpenses(),
         _repository.getAllPayments(),
         _repository.getRecentSessions(limit: 40),
-        _repository.getFinancialSummary(),
+        _repository.getFinancialSummary(periodMonth: _financeMonthFilter),
+        _repository.getCyclesForMonth(_selectedPeriodMonth),
       ]);
 
       _settings = results[0] as AcademySettings;
       _teachers = results[1] as List<Teacher>;
-      _students = results[2] as List<Student>;
-      _scheduleSlots = results[3] as List<ScheduleSlot>;
-      _teacherPayrolls = results[4] as List<TeacherPayrollSummary>;
-      _expenses = results[5] as List<Expense>;
-      _allPayments = results[6] as List<PaymentTransaction>;
-      _recentSessions = results[7] as List<ClassSession>;
-      _financialSummary = results[8] as FinancialSummary;
+      _rooms = results[2] as List<Room>;
+      _students = results[3] as List<Student>;
+      _scheduleSlots = results[4] as List<ScheduleSlot>;
+      _classSchedules = results[5] as List<ClassSchedule>;
+      _teacherPayrolls = results[6] as List<TeacherPayrollSummary>;
+      _expenses = results[7] as List<Expense>;
+      _allPayments = results[8] as List<PaymentTransaction>;
+      _recentSessions = results[9] as List<ClassSession>;
+      _financialSummary = results[10] as FinancialSummary;
+      _selectedMonthCycles = results[11] as List<BillingCycle>;
     } finally {
       _initialLoadCompleted = true;
       _isLoading = false;
@@ -257,6 +382,25 @@ class AppViewModel extends ChangeNotifier {
     await loadAll();
   }
 
+  Future<int> saveRoom({
+    int? id,
+    required String name,
+    String colorHex = '#3949AB',
+  }) async {
+    final roomId = await _repository.saveRoom(
+      id: id,
+      name: name,
+      colorHex: colorHex,
+    );
+    await loadAll();
+    return roomId;
+  }
+
+  Future<void> deleteRoom(int roomId) async {
+    await _repository.deleteRoom(roomId);
+    await loadAll();
+  }
+
   Future<int> createStudent({
     required String fullName,
     required String phone,
@@ -277,6 +421,26 @@ class AppViewModel extends ChangeNotifier {
     String? scheduleStartTime,
     int scheduleDurationMinutes = 60,
     String? scheduleRoom,
+    List<({String instrument, int teacherId, double? customTeacherRate})>?
+    instruments,
+    bool isScholarship = false,
+    double scholarshipPercent = 0.0,
+    String scholarshipReason = '',
+    String? initialPeriodMonth,
+    String? initialStartDate,
+    BillingCycleStatus initialCycleStatus = BillingCycleStatus.active,
+    List<int>? existingScheduleIds,
+    List<
+      ({
+        int dayOfWeek,
+        String startTime,
+        int durationMinutes,
+        int? roomId,
+        String roomName,
+        String instrument,
+      })
+    >?
+    multipleSchedules,
   }) async {
     final id = await _repository.createStudent(
       fullName: fullName,
@@ -298,6 +462,15 @@ class AppViewModel extends ChangeNotifier {
       scheduleStartTime: scheduleStartTime,
       scheduleDurationMinutes: scheduleDurationMinutes,
       scheduleRoom: scheduleRoom,
+      instruments: instruments,
+      isScholarship: isScholarship,
+      scholarshipPercent: scholarshipPercent,
+      scholarshipReason: scholarshipReason,
+      initialPeriodMonth: initialPeriodMonth,
+      initialStartDate: initialStartDate,
+      initialCycleStatus: initialCycleStatus,
+      existingScheduleIds: existingScheduleIds,
+      multipleSchedules: multipleSchedules,
     );
     await loadAll();
     return id;
@@ -318,6 +491,11 @@ class AppViewModel extends ChangeNotifier {
     double? customTeacherRate,
     required String generalNotes,
     bool updateCurrentCycleTotals = false,
+    List<({String instrument, int teacherId, double? customTeacherRate})>?
+    instruments,
+    bool isScholarship = false,
+    double scholarshipPercent = 0.0,
+    String scholarshipReason = '',
   }) async {
     await _repository.updateStudent(
       studentId: studentId,
@@ -334,6 +512,10 @@ class AppViewModel extends ChangeNotifier {
       customTeacherRate: customTeacherRate,
       generalNotes: generalNotes,
       updateCurrentCycleTotals: updateCurrentCycleTotals,
+      instruments: instruments,
+      isScholarship: isScholarship,
+      scholarshipPercent: scholarshipPercent,
+      scholarshipReason: scholarshipReason,
     );
     await loadAll();
   }
@@ -352,6 +534,11 @@ class AppViewModel extends ChangeNotifier {
     double initialPayment = 0,
     String paymentMethod = 'Nequi',
     String paymentNotes = '',
+    String? periodMonth,
+    String? startDate,
+    BillingCycleStatus status = BillingCycleStatus.active,
+    double? basePrice,
+    double discountPercent = 0.0,
   }) async {
     await _repository.startNewBillingCycle(
       studentId: studentId,
@@ -362,8 +549,37 @@ class AppViewModel extends ChangeNotifier {
       initialPayment: initialPayment,
       paymentMethod: paymentMethod,
       paymentNotes: paymentNotes,
+      periodMonth: periodMonth,
+      startDate: startDate,
+      status: status,
+      basePrice: basePrice,
+      discountPercent: discountPercent,
     );
     await loadAll();
+  }
+
+  Future<int> planMonthCycles({
+    required String periodMonth,
+    required String startDate,
+    required List<int> studentIds,
+    bool activateImmediately = false,
+  }) async {
+    final created = await _repository.planMonthCycles(
+      periodMonth: periodMonth,
+      startDate: startDate,
+      studentIds: studentIds,
+      activateImmediately: activateImmediately,
+    );
+    _selectedPeriodMonth = periodMonth;
+    await loadAll();
+    return created;
+  }
+
+  Future<int> activatePlannedMonth(String periodMonth) async {
+    final count = await _repository.activatePlannedMonth(periodMonth);
+    _selectedPeriodMonth = periodMonth;
+    await loadAll();
+    return count;
   }
 
   Future<void> recordPayment({
@@ -400,6 +616,7 @@ class AppViewModel extends ChangeNotifier {
     required String homework,
     double? teacherRateOverride,
     String? sessionDate,
+    String? instrument,
   }) async {
     await _repository.recordClassSession(
       cycleId: cycleId,
@@ -410,6 +627,33 @@ class AppViewModel extends ChangeNotifier {
       topicNotes: topicNotes,
       homework: homework,
       teacherRateOverride: teacherRateOverride,
+      sessionDate: sessionDate,
+      instrument: instrument,
+    );
+    await loadAll();
+  }
+
+  Future<void> recordGroupAttendance({
+    required List<
+      ({
+        int cycleId,
+        int studentId,
+        int teacherId,
+        AttendanceStatus status,
+        bool countsAsTaken,
+        String instrument,
+        double? teacherRateOverride,
+      })
+    >
+    entries,
+    required String topicNotes,
+    required String homework,
+    String? sessionDate,
+  }) async {
+    await _repository.recordGroupAttendance(
+      entries: entries,
+      topicNotes: topicNotes,
+      homework: homework,
       sessionDate: sessionDate,
     );
     await loadAll();
@@ -432,6 +676,47 @@ class AppViewModel extends ChangeNotifier {
   Future<List<ScheduleSlot>> getStudentScheduleSlots(int studentId) =>
       _repository.getScheduleSlots(studentId: studentId);
 
+  Future<int> saveClassSchedule({
+    int? id,
+    String title = '',
+    required int dayOfWeek,
+    required String startTime,
+    int durationMinutes = 60,
+    int? roomId,
+    required String roomName,
+    required int teacherId,
+    required String instrument,
+    List<int>? enrolledStudentIds,
+  }) async {
+    final schedId = await _repository.saveClassSchedule(
+      id: id,
+      title: title,
+      dayOfWeek: dayOfWeek,
+      startTime: startTime,
+      durationMinutes: durationMinutes,
+      roomId: roomId,
+      roomName: roomName,
+      teacherId: teacherId,
+      instrument: instrument,
+      enrolledStudentIds: enrolledStudentIds,
+    );
+    await loadAll();
+    return schedId;
+  }
+
+  Future<void> setScheduleEnrollments(
+    int scheduleId,
+    List<({int studentId, String instrument})> enrollments,
+  ) async {
+    await _repository.setScheduleEnrollments(scheduleId, enrollments);
+    await loadAll();
+  }
+
+  Future<void> deleteClassSchedule(int scheduleId) async {
+    await _repository.deleteClassSchedule(scheduleId);
+    await loadAll();
+  }
+
   Future<void> addScheduleSlot({
     required int studentId,
     required int teacherId,
@@ -439,6 +724,7 @@ class AppViewModel extends ChangeNotifier {
     required String startTime,
     int durationMinutes = 60,
     required String room,
+    String instrument = 'Guitarra',
   }) async {
     await _repository.addScheduleSlot(
       studentId: studentId,
@@ -447,6 +733,7 @@ class AppViewModel extends ChangeNotifier {
       startTime: startTime,
       durationMinutes: durationMinutes,
       room: room,
+      instrument: instrument,
     );
     await loadAll();
   }
@@ -460,6 +747,35 @@ class AppViewModel extends ChangeNotifier {
     final amount = await _repository.settleTeacherUnpaidSessions(teacher);
     await loadAll();
     return amount;
+  }
+
+  Future<int> recordTeacherAdvance({
+    required Teacher teacher,
+    required String periodMonth,
+    required double amount,
+    int? prepaidClassesCount,
+    required bool coversFullMonth,
+    required String paymentMethod,
+    required String notes,
+    String? paymentDate,
+  }) async {
+    final id = await _repository.recordTeacherAdvance(
+      teacher: teacher,
+      periodMonth: periodMonth,
+      amount: amount,
+      prepaidClassesCount: prepaidClassesCount,
+      coversFullMonth: coversFullMonth,
+      paymentMethod: paymentMethod,
+      notes: notes,
+      paymentDate: paymentDate,
+    );
+    await loadAll();
+    return id;
+  }
+
+  Future<void> deleteTeacherAdvance(int advanceId) async {
+    await _repository.deleteTeacherAdvance(advanceId);
+    await loadAll();
   }
 
   Future<void> addExpense({

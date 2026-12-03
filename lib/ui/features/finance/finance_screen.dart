@@ -5,6 +5,7 @@ import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
 import '../../view_models/app_view_model.dart';
 import '../../view_models/update_view_model.dart';
+import 'month_planning_modal.dart';
 
 class FinanceScreen extends StatelessWidget {
   const FinanceScreen({
@@ -235,6 +236,46 @@ class FinanceScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
       children: [
+        // Filtro por Mes + Planificador de Meses Próximos
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Todo el historial'),
+                selected: viewModel.financeMonthFilter == null,
+                onSelected: (_) => viewModel.setFinanceMonthFilter(null),
+              ),
+              const SizedBox(width: 6),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  PeriodHelper.formatMonth(viewModel.selectedPeriodMonth),
+                ),
+                selected:
+                    viewModel.financeMonthFilter ==
+                    viewModel.selectedPeriodMonth,
+                onSelected:
+                    (_) => viewModel.setFinanceMonthFilter(
+                      viewModel.selectedPeriodMonth,
+                    ),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(Icons.event_note_rounded, size: 16),
+                label: const Text('Planificar Meses'),
+                onPressed:
+                    () => MonthPlanningModal.showMonthPlanningModal(
+                      context,
+                      viewModel: viewModel,
+                    ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
         // Tarjeta Principal de Utilidad Neta y Balance General (COP)
         Container(
           padding: const EdgeInsets.all(18),

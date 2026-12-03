@@ -4,6 +4,7 @@ import '../../../domain/models/models.dart';
 import '../../../domain/services/whatsapp_template_service.dart';
 import '../../core/app_theme.dart';
 import '../../view_models/app_view_model.dart';
+import 'teacher_advance_modal.dart';
 
 class TeachersScreen extends StatelessWidget {
   const TeachersScreen({super.key, required this.viewModel});
@@ -176,15 +177,16 @@ class TeachersScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    teacher.name,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                Text(
+                                  teacher.name,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 Container(
@@ -235,6 +237,144 @@ class TeachersScreen extends StatelessWidget {
 
                   if (!teacher.isOwner) ...[
                     const Divider(height: 22),
+                    Builder(
+                      builder: (context) {
+                        final activeMonth = viewModel.selectedPeriodMonth;
+                        final monthLabel = PeriodHelper.formatMonth(
+                          activeMonth,
+                        );
+                        final isPrepaidFull = summary.isMonthPrepaidInFull(
+                          activeMonth,
+                        );
+                        final advanceCredit = summary
+                            .remainingAdvanceCreditForMonth(activeMonth);
+                        final monthAdvance = summary.advanceForMonth(
+                          activeMonth,
+                        );
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (isPrepaidFull && monthAdvance != null)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE8F5E9),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.verified_rounded,
+                                      size: 18,
+                                      color: AppTheme.successColor,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '$monthLabel pagado por adelantado (${CopFormatter.format(monthAdvance.amount)})',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppTheme.successColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (advanceCredit > 0)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE8EAF6),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.account_balance_wallet_outlined,
+                                      size: 18,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Saldo a favor adelantado ($monthLabel): ${CopFormatter.format(advanceCredit)}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.primaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                icon: const Icon(
+                                  Icons.event_available_rounded,
+                                  size: 17,
+                                ),
+                                label: const Text('Pagar por Adelantado'),
+                                onPressed:
+                                    () => TeacherAdvanceModal
+                                        .showTeacherAdvanceModal(
+                                          context,
+                                          viewModel: viewModel,
+                                          teacher: teacher,
+                                        ),
+                              ),
+                            ),
+                            if (summary.advances.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              ...summary.advances.map((adv) {
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF6F7FB),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${PeriodHelper.formatMonth(adv.periodMonth)} • ${CopFormatter.format(adv.amount)} (${adv.coversFullMonth ? "Mes completo" : "Anticipo"})',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Anular pago adelantado',
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 17,
+                                        ),
+                                        onPressed:
+                                            () => viewModel
+                                                .deleteTeacherAdvance(adv.id),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                            const SizedBox(height: 8),
+                          ],
+                        );
+                      },
+                    ),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(

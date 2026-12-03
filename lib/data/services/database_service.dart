@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import '../../domain/models/models.dart';
 
 class DatabaseService {
   DatabaseService({Database? injectedDatabase}) : _db = injectedDatabase;
@@ -24,7 +25,7 @@ class DatabaseService {
     final db = await databaseFactoryFfi.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         singleInstance: false,
         onCreate: (db, version) async {
           await _createSchema(db);
@@ -34,6 +35,16 @@ class DatabaseService {
           );
           if (seedDemoData) {
             await _seedSampleData(db);
+          }
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              'ALTER TABLE app_settings ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0',
+            );
+          }
+          if (oldVersion < 3) {
+            await upgradeSchemaToV3(db);
           }
         },
       ),
@@ -52,7 +63,7 @@ class DatabaseService {
 
     return openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await _createSchema(db);
         await _seedInitialSettingsAndOwner(db, onboardingCompleted: false);
@@ -63,6 +74,9 @@ class DatabaseService {
           await db.execute(
             'ALTER TABLE app_settings ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0',
           );
+        }
+        if (oldVersion < 3) {
+          await upgradeSchemaToV3(db);
         }
       },
     );
@@ -79,7 +93,18 @@ class DatabaseService {
         currency_code TEXT NOT NULL,
         payment_instructions TEXT NOT NULL,
         default_monthly_classes INTEGER NOT NULL DEFAULT 4,
-        onboarding_completed INTEGER NOT NULL DEFAULT 0
+        onboarding_completed INTEGER NOT NULL DEFAULT 0,
+        planning_start_month TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE rooms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        color_hex TEXT NOT NULL DEFAULT '#3949AB',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -112,6 +137,21 @@ class DatabaseService {
         general_notes TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
+        is_scholarship INTEGER NOT NULL DEFAULT 0,
+        scholarship_percent REAL NOT NULL DEFAULT 0,
+        scholarship_reason TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE student_instruments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL,
+        instrument TEXT NOT NULL,
+        teacher_id INTEGER NOT NULL,
+        custom_teacher_rate REAL,
+        FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
         FOREIGN KEY (teacher_id) REFERENCES teachers(id)
       )
     ''');
@@ -128,6 +168,10 @@ class DatabaseService {
         amount_paid REAL NOT NULL DEFAULT 0,
         start_date TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
+        period_month TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        base_price REAL NOT NULL DEFAULT 0,
+        discount_percent REAL NOT NULL DEFAULT 0,
         FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
       )
     ''');
@@ -159,9 +203,40 @@ class DatabaseService {
         homework TEXT NOT NULL,
         teacher_rate REAL NOT NULL DEFAULT 0,
         teacher_paid INTEGER NOT NULL DEFAULT 0,
+        instrument TEXT NOT NULL DEFAULT '',
+        advance_id INTEGER,
         FOREIGN KEY (cycle_id) REFERENCES billing_cycles(id) ON DELETE CASCADE,
         FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
         FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE class_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL DEFAULT '',
+        day_of_week INTEGER NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL DEFAULT '',
+        duration_minutes INTEGER NOT NULL DEFAULT 60,
+        room_id INTEGER,
+        room_name TEXT NOT NULL DEFAULT 'Salón 1',
+        teacher_id INTEGER NOT NULL,
+        instrument TEXT NOT NULL DEFAULT 'Guitarra',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        FOREIGN KEY (room_id) REFERENCES rooms(id),
+        FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE schedule_enrollments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        schedule_id INTEGER NOT NULL,
+        student_id INTEGER NOT NULL,
+        instrument TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (schedule_id) REFERENCES class_schedules(id) ON DELETE CASCADE,
+        FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
       )
     ''');
 
@@ -180,6 +255,22 @@ class DatabaseService {
     ''');
 
     await db.execute('''
+      CREATE TABLE teacher_advances (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        teacher_id INTEGER NOT NULL,
+        period_month TEXT NOT NULL,
+        amount REAL NOT NULL,
+        prepaid_classes_count INTEGER,
+        covers_full_month INTEGER NOT NULL DEFAULT 1,
+        payment_date TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'Nequi',
+        notes TEXT NOT NULL DEFAULT '',
+        expense_id INTEGER,
+        FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute('''
       CREATE TABLE expenses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         category TEXT NOT NULL,
@@ -189,6 +280,219 @@ class DatabaseService {
         modality TEXT NOT NULL
       )
     ''');
+  }
+
+  /// Migra una base de datos existente de v2 a v3 preservando todos los datos.
+  static Future<void> upgradeSchemaToV3(DatabaseExecutor db) async {
+    Future<void> safeAlter(String sql) async {
+      try {
+        await db.execute(sql);
+      } catch (_) {
+        // La columna ya existe
+      }
+    }
+
+    await safeAlter(
+      "ALTER TABLE app_settings ADD COLUMN planning_start_month TEXT NOT NULL DEFAULT ''",
+    );
+    await safeAlter(
+      'ALTER TABLE students ADD COLUMN is_scholarship INTEGER NOT NULL DEFAULT 0',
+    );
+    await safeAlter(
+      'ALTER TABLE students ADD COLUMN scholarship_percent REAL NOT NULL DEFAULT 0',
+    );
+    await safeAlter(
+      "ALTER TABLE students ADD COLUMN scholarship_reason TEXT NOT NULL DEFAULT ''",
+    );
+    await safeAlter(
+      "ALTER TABLE billing_cycles ADD COLUMN period_month TEXT NOT NULL DEFAULT ''",
+    );
+    await safeAlter(
+      "ALTER TABLE billing_cycles ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+    );
+    await safeAlter(
+      'ALTER TABLE billing_cycles ADD COLUMN base_price REAL NOT NULL DEFAULT 0',
+    );
+    await safeAlter(
+      'ALTER TABLE billing_cycles ADD COLUMN discount_percent REAL NOT NULL DEFAULT 0',
+    );
+    await safeAlter(
+      "ALTER TABLE class_sessions ADD COLUMN instrument TEXT NOT NULL DEFAULT ''",
+    );
+    await safeAlter('ALTER TABLE class_sessions ADD COLUMN advance_id INTEGER');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS rooms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        color_hex TEXT NOT NULL DEFAULT '#3949AB',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS student_instruments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL,
+        instrument TEXT NOT NULL,
+        teacher_id INTEGER NOT NULL,
+        custom_teacher_rate REAL,
+        FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+        FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS class_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL DEFAULT '',
+        day_of_week INTEGER NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL DEFAULT '',
+        duration_minutes INTEGER NOT NULL DEFAULT 60,
+        room_id INTEGER,
+        room_name TEXT NOT NULL DEFAULT 'Salón 1',
+        teacher_id INTEGER NOT NULL,
+        instrument TEXT NOT NULL DEFAULT 'Guitarra',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        FOREIGN KEY (room_id) REFERENCES rooms(id),
+        FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS schedule_enrollments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        schedule_id INTEGER NOT NULL,
+        student_id INTEGER NOT NULL,
+        instrument TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (schedule_id) REFERENCES class_schedules(id) ON DELETE CASCADE,
+        FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS teacher_advances (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        teacher_id INTEGER NOT NULL,
+        period_month TEXT NOT NULL,
+        amount REAL NOT NULL,
+        prepaid_classes_count INTEGER,
+        covers_full_month INTEGER NOT NULL DEFAULT 1,
+        payment_date TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'Nequi',
+        notes TEXT NOT NULL DEFAULT '',
+        expense_id INTEGER,
+        FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
+      )
+    ''');
+
+    // Sembrar salones por defecto si la tabla está vacía
+    final existingRooms = await db.query('rooms');
+    final roomIdByName = <String, int>{};
+    for (final r in existingRooms) {
+      roomIdByName[(r['name'] as String).trim()] = (r['id'] as num).toInt();
+    }
+    if (existingRooms.isEmpty) {
+      final defaults = [
+        ('Salón 1', '#3949AB', 1),
+        ('Salón 2', '#5E35B1', 2),
+        ('Domicilio', '#00796B', 3),
+        ('Virtual', '#0277BD', 4),
+      ];
+      for (final (name, color, order) in defaults) {
+        final id = await db.insert('rooms', {
+          'name': name,
+          'color_hex': color,
+          'is_active': 1,
+          'sort_order': order,
+        });
+        roomIdByName[name] = id;
+      }
+    }
+
+    // Backfill billing_cycles
+    await db.execute('''
+      UPDATE billing_cycles
+      SET
+        period_month = CASE
+          WHEN length(start_date) >= 7 THEN substr(start_date, 1, 7)
+          ELSE '${PeriodHelper.currentMonthIso()}'
+        END,
+        status = CASE WHEN is_active = 1 THEN 'active' ELSE 'completed' END,
+        base_price = CASE WHEN base_price <= 0 THEN total_price ELSE base_price END
+      WHERE period_month = ''
+    ''');
+
+    // Backfill student_instruments si está vacía
+    final existingSi = await db.query('student_instruments', limit: 1);
+    if (existingSi.isEmpty) {
+      final students = await db.query('students');
+      for (final s in students) {
+        await db.insert('student_instruments', {
+          'student_id': s['id'],
+          'instrument': s['instrument'] ?? 'Guitarra',
+          'teacher_id': s['teacher_id'] ?? 1,
+          'custom_teacher_rate': s['custom_teacher_rate'],
+        });
+      }
+    }
+
+    // Migrar schedule_slots antiguos a class_schedules + schedule_enrollments
+    final existingSchedules = await db.query('class_schedules', limit: 1);
+    if (existingSchedules.isEmpty) {
+      final oldSlots = await db.rawQuery('''
+        SELECT ss.*, s.instrument AS student_instrument
+        FROM schedule_slots ss
+        LEFT JOIN students s ON s.id = ss.student_id
+        ORDER BY ss.day_of_week ASC, ss.start_time ASC, ss.id ASC
+      ''');
+
+      final scheduleIdByKey = <String, int>{};
+      for (final slot in oldSlots) {
+        final day = (slot['day_of_week'] as num?)?.toInt() ?? 1;
+        final start = (slot['start_time'] as String?) ?? '16:00';
+        final dur = (slot['duration_minutes'] as num?)?.toInt() ?? 60;
+        final roomName = ((slot['room'] as String?) ?? 'Salón 1').trim();
+        final teacherId = (slot['teacher_id'] as num?)?.toInt() ?? 1;
+        final studentId = (slot['student_id'] as num).toInt();
+        final inst = (slot['student_instrument'] as String?) ?? 'Guitarra';
+
+        int? roomId = roomIdByName[roomName];
+        if (roomId == null && roomName.isNotEmpty) {
+          roomId = await db.insert('rooms', {
+            'name': roomName,
+            'color_hex': '#3949AB',
+            'is_active': 1,
+            'sort_order': roomIdByName.length + 1,
+          });
+          roomIdByName[roomName] = roomId;
+        }
+
+        final key = '$day|$start|$roomName|$teacherId';
+        int scheduleId;
+        if (scheduleIdByKey.containsKey(key)) {
+          scheduleId = scheduleIdByKey[key]!;
+        } else {
+          scheduleId = await db.insert('class_schedules', {
+            'title': '',
+            'day_of_week': day,
+            'start_time': start,
+            'end_time': PeriodHelper.computeEndTime(start, dur),
+            'duration_minutes': dur,
+            'room_id': roomId,
+            'room_name': roomName.isNotEmpty ? roomName : 'Salón 1',
+            'teacher_id': teacherId,
+            'instrument': inst,
+            'is_active': 1,
+          });
+          scheduleIdByKey[key] = scheduleId;
+        }
+
+        await db.insert('schedule_enrollments', {
+          'schedule_id': scheduleId,
+          'student_id': studentId,
+          'instrument': inst,
+        });
+      }
+    }
   }
 
   static Future<void> _seedInitialSettingsAndOwner(
@@ -205,6 +509,7 @@ class DatabaseService {
       'payment_instructions': 'Nequi / Daviplata: 300 000 0000',
       'default_monthly_classes': 4,
       'onboarding_completed': onboardingCompleted ? 1 : 0,
+      'planning_start_month': PeriodHelper.currentMonthIso(),
     });
 
     await db.insert('teachers', {
@@ -216,15 +521,34 @@ class DatabaseService {
       'is_owner': 1,
       'is_active': 1,
     });
+
+    final defaultRooms = [
+      ('Salón 1', '#3949AB', 1),
+      ('Salón 2', '#5E35B1', 2),
+      ('Domicilio', '#00796B', 3),
+      ('Virtual', '#0277BD', 4),
+    ];
+    for (final (name, color, order) in defaultRooms) {
+      await db.insert('rooms', {
+        'name': name,
+        'color_hex': color,
+        'is_active': 1,
+        'sort_order': order,
+      });
+    }
   }
 
   /// Borra todos los datos de ejemplo del tutorial guiado (alumnos, profes externos,
   /// sesiones, pagos, horarios y gastos), conserva únicamente el perfil personalizado
-  /// de la academia y su director (`is_owner = 1`), y marca el onboarding como completado.
+  /// de la academia, sus salones y su director (`is_owner = 1`), y marca el onboarding como completado.
   Future<void> clearDemoDataAndCompleteOnboarding() async {
     final db = await database;
     await db.transaction((txn) async {
+      await txn.delete('schedule_enrollments');
+      await txn.delete('class_schedules');
       await txn.delete('schedule_slots');
+      await txn.delete('student_instruments');
+      await txn.delete('teacher_advances');
       await txn.delete('class_sessions');
       await txn.delete('payment_transactions');
       await txn.delete('billing_cycles');
@@ -529,20 +853,27 @@ class DatabaseService {
       'expense_date': '2026-10-05',
       'modality': 'academia',
     });
+    // Migrar también student_instruments y class_schedules de los datos de ejemplo
+    await upgradeSchemaToV3(db);
   }
 
   Future<String> exportBackupJson() async {
     final db = await database;
     final data = <String, dynamic>{
-      'version': 1,
+      'version': 2,
       'exported_at': DateTime.now().toIso8601String(),
       'app_settings': await db.query('app_settings'),
+      'rooms': await db.query('rooms'),
       'teachers': await db.query('teachers'),
       'students': await db.query('students'),
+      'student_instruments': await db.query('student_instruments'),
       'billing_cycles': await db.query('billing_cycles'),
       'payment_transactions': await db.query('payment_transactions'),
       'class_sessions': await db.query('class_sessions'),
+      'class_schedules': await db.query('class_schedules'),
+      'schedule_enrollments': await db.query('schedule_enrollments'),
       'schedule_slots': await db.query('schedule_slots'),
+      'teacher_advances': await db.query('teacher_advances'),
       'expenses': await db.query('expenses'),
     };
     return const JsonEncoder.withIndent('  ').convert(data);
@@ -553,12 +884,17 @@ class DatabaseService {
     final db = await database;
 
     await db.transaction((txn) async {
+      await txn.delete('schedule_enrollments');
+      await txn.delete('class_schedules');
       await txn.delete('schedule_slots');
+      await txn.delete('student_instruments');
+      await txn.delete('teacher_advances');
       await txn.delete('class_sessions');
       await txn.delete('payment_transactions');
       await txn.delete('billing_cycles');
       await txn.delete('students');
       await txn.delete('teachers');
+      await txn.delete('rooms');
       await txn.delete('expenses');
       await txn.delete('app_settings');
 
@@ -573,13 +909,20 @@ class DatabaseService {
       }
 
       await insertRows('app_settings', decoded['app_settings']);
+      await insertRows('rooms', decoded['rooms']);
       await insertRows('teachers', decoded['teachers']);
       await insertRows('students', decoded['students']);
+      await insertRows('student_instruments', decoded['student_instruments']);
       await insertRows('billing_cycles', decoded['billing_cycles']);
       await insertRows('payment_transactions', decoded['payment_transactions']);
       await insertRows('class_sessions', decoded['class_sessions']);
+      await insertRows('class_schedules', decoded['class_schedules']);
+      await insertRows('schedule_enrollments', decoded['schedule_enrollments']);
       await insertRows('schedule_slots', decoded['schedule_slots']);
+      await insertRows('teacher_advances', decoded['teacher_advances']);
       await insertRows('expenses', decoded['expenses']);
+
+      await upgradeSchemaToV3(txn);
     });
   }
 }

@@ -89,13 +89,35 @@ class StudentCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${student.instrument} • ${student.teacherName ?? "Profe Titular"}',
+                          '${student.instrumentsSummary} • ${student.teacherName ?? "Profe Titular"}',
                           style: TextStyle(
                             fontSize: 13,
                             color: Colors.grey.shade700,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
+                        if (student.isScholarship)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEDE7F6),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '🎓 ${student.scholarshipBadgeLabel}${student.scholarshipReason.trim().isNotEmpty ? " • ${student.scholarshipReason.trim()}" : ""}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF4527A0),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (student.guardianName.trim().isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),

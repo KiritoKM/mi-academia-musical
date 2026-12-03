@@ -171,12 +171,24 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${student.instrument} • ${student.modality.fullLabel}',
+                                      '${student.instrumentsSummary} • ${student.modality.fullLabel}',
                                       style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
+                                    if (student.isScholarship)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          '🎓 ${student.scholarshipBadgeLabel}${student.scholarshipReason.isNotEmpty ? " (${student.scholarshipReason})" : ""}',
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF4527A0),
+                                          ),
+                                        ),
+                                      ),
                                     const SizedBox(height: 2),
                                     Text(
                                       'Profesor: ${student.teacherName ?? "Profe Titular"}',
@@ -624,7 +636,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Ciclos / Paquetes Anteriores',
+                              'Ciclos Anteriores y Meses Planeados',
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -636,7 +648,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(
-                                  '${old.title} (${old.startDate})',
+                                  '${old.title} (${old.status.label} • inicio ${old.startDate})',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                   ),

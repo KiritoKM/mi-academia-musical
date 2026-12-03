@@ -6,7 +6,9 @@ Aplicación móvil Android desarrollada en **Flutter** (100% offline-first con *
 - **Panel de Inicio y Alertas del Día**: Resumen de estudiantes al día, con abono parcial o pendientes, saldo total por cobrar y agenda de clases del día.
 - **Gestión de Alumnos, Paquetes y Clases Sueltas**: Control de instrumento, clases vistas vs. restantes, abonos parciales, bitácora pedagógica (tema visto y tarea) y ficha completa del estudiante.
 - **Recordatorios por WhatsApp (+57)**: Plantillas listas para enviar cobros, resúmenes de clase/tarea y avisos de renovación de mensualidad con instrucciones de pago (Nequi / Daviplata / Bancolombia).
-- **Agenda Semanal y Profesores**: Horarios por día/salón, control de asistencia (*Vista*, *Cancelada sin aviso*, *Cancelada con aviso*, *Reprogramada*) y liquidación automática por clase dictada para profesores externos.
+- **Agenda Semanal Grupal y Salones Personalizables**: Crea horarios independientes (ej. Lunes 17:00 - 18:00) para asignar múltiples alumnos, pasa lista grupal y renombra salones (Iglesia, Escuelita, Domicilio, Virtual).
+- **Becas y Multi-Instrumento**: Soporte para becas totales o parciales (rendimiento, económica, etc.), múltiples instrumentos simultáneos por alumno (ej. Técnica Vocal + Piano), múltiples días a la semana y agrupación por instrumento.
+- **Planificación de Meses Próximos y Pagos por Adelantado a Profes**: Organiza meses futuros (Enero, Febrero) con punto de inicio y registra pagos adelantados (mes completo o anticipo) a profesores externos.
 - **Finanzas Separadas y Copias de Seguridad**: Balance independiente entre *Mi Academia* y *Clases Particulares*, registro de gastos y respaldo/restauración local en JSON.
 - **Actualizaciones Remotas OTA (Shorebird)**: Descarga e instala parches de mejoras y nuevas funciones directamente sin reinstalar el APK.
 

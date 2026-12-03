@@ -3,6 +3,8 @@ import '../../../domain/models/models.dart';
 import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
 import '../../view_models/app_view_model.dart';
+import '../finance/month_planning_modal.dart';
+import '../schedule/schedule_modals.dart';
 import '../students/student_detail_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -18,9 +20,13 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final todayWeekday = DateTime.now().weekday;
-    final todaySlots = viewModel.slotsForDay(todayWeekday);
+    final todaySchedules = viewModel.classSchedulesForDay(todayWeekday);
     final debtStudents = viewModel.studentsWithAnyDebt;
     final lowClassStudents = viewModel.studentsLowOnClasses;
+    final plannedCount =
+        viewModel.selectedMonthCycles
+            .where((c) => c.status == BillingCycleStatus.planned)
+            .length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
@@ -114,6 +120,67 @@ class DashboardScreen extends StatelessWidget {
           },
         ),
         const SizedBox(height: 14),
+
+        // Selector de Mes y Planificación de Meses Próximos
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  onPressed: () => viewModel.shiftSelectedPeriodMonth(-1),
+                ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        PeriodHelper.formatMonth(viewModel.selectedPeriodMonth),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (plannedCount > 0)
+                        Text(
+                          '$plannedCount ${plannedCount == 1 ? "ciclo planeado" : "ciclos planeados"}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.primaryColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  onPressed: () => viewModel.shiftSelectedPeriodMonth(1),
+                ),
+                const SizedBox(width: 4),
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.event_note_rounded, size: 16),
+                  label: const Text(
+                    'Planificar',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onPressed:
+                      () => MonthPlanningModal.showMonthPlanningModal(
+                        context,
+                        viewModel: viewModel,
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
 
         // Tarjetas de Resumen Rápido (Al día, Abono parcial, Pendiente, Por cobrar)
         Row(
@@ -256,7 +323,7 @@ class DashboardScreen extends StatelessWidget {
             ),
           ],
         ),
-        if (todaySlots.isEmpty)
+        if (todaySchedules.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -281,14 +348,18 @@ class DashboardScreen extends StatelessWidget {
             ),
           )
         else
-          ...todaySlots.map((slot) {
-            final student = viewModel.findStudentById(slot.studentId);
+          ...todaySchedules.map((sched) {
+            final enrolled = sched.enrollments;
+            final singleStudent =
+                enrolled.length == 1
+                    ? viewModel.findStudentById(enrolled.first.studentId)
+                    : null;
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
+                    horizontal: 8,
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
@@ -296,7 +367,7 @@ class DashboardScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    slot.startTime,
+                    sched.startTime,
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       color: AppTheme.primaryColor,
@@ -304,42 +375,55 @@ class DashboardScreen extends StatelessWidget {
                   ),
                 ),
                 title: Text(
-                  slot.studentName ?? 'Estudiante',
+                  enrolled.length == 1 && singleStudent != null
+                      ? singleStudent.fullName
+                      : '${sched.displayTitle} (${enrolled.length} ${enrolled.length == 1 ? "alumno" : "alumnos"})',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 subtitle: Text(
-                  '${slot.instrument} • ${slot.room} (${slot.teacherName ?? "Profe"})',
+                  '${sched.timeRangeLabel} • ${sched.roomName} • ${sched.teacherName ?? "Profe"}',
                 ),
                 trailing:
-                    student != null
+                    enrolled.isNotEmpty
                         ? FilledButton.tonalIcon(
                           icon: const Icon(
                             Icons.check_circle_outline,
                             size: 17,
                           ),
-                          label: const Text('Asistencia'),
-                          onPressed:
-                              () => ActionModals.showRecordClassModal(
+                          label: Text(
+                            enrolled.length > 1 ? 'Lista' : 'Asistencia',
+                          ),
+                          onPressed: () {
+                            if (enrolled.length == 1 && singleStudent != null) {
+                              ActionModals.showRecordClassModal(
                                 context,
                                 viewModel: viewModel,
-                                student: student,
-                              ),
+                                student: singleStudent,
+                              );
+                            } else {
+                              ScheduleModals.showGroupAttendanceModal(
+                                context,
+                                viewModel: viewModel,
+                                schedule: sched,
+                              );
+                            }
+                          },
                         )
                         : null,
                 onTap:
-                    student != null
+                    singleStudent != null
                         ? () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder:
                                   (_) => StudentDetailScreen(
-                                    studentId: student.id,
+                                    studentId: singleStudent.id,
                                     viewModel: viewModel,
                                   ),
                             ),
                           );
                         }
-                        : null,
+                        : () => onNavigateToTab(2),
               ),
             );
           }),

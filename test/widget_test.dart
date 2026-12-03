@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:music_academy_manager/data/repositories/music_academy_repository.dart';
 import 'package:music_academy_manager/data/services/database_service.dart';
 import 'package:music_academy_manager/data/services/update_service.dart';
@@ -428,7 +429,7 @@ void main() {
 
         await updateVm.initializeAndCheckSilently();
         expect(updateVm.currentPatchNumber, 2);
-        expect(updateVm.versionLabel, 'v1.0.0 • Parche #2');
+        expect(updateVm.versionLabel, 'v1.1.0 • Parche #2');
         expect(updateVm.state, AppUpdateState.available);
         expect(updateVm.shouldShowBanner, isTrue);
 
@@ -498,7 +499,7 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Actualizaciones Remotas (Shorebird)'),
           200,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
 
@@ -506,7 +507,523 @@ void main() {
           find.text('Actualizaciones Remotas (Shorebird)'),
           findsOneWidget,
         );
-        expect(find.text('v1.0.0 • Parche #1'), findsOneWidget);
+        expect(find.text('v1.1.0 • Parche #1'), findsOneWidget);
+      },
+    );
+
+    test(
+      'Migración SQLite v2 -> v3 conserva alumnos y migra horarios y salones',
+      () async {
+        sqfliteFfiInit();
+        final v2Db = await databaseFactoryFfi.openDatabase(
+          inMemoryDatabasePath,
+          options: OpenDatabaseOptions(
+            version: 2,
+            singleInstance: false,
+            onCreate: (db, _) async {
+              await db.execute('''
+                CREATE TABLE app_settings (
+                  id INTEGER PRIMARY KEY CHECK (id = 1),
+                  academy_name TEXT NOT NULL,
+                  owner_teacher_name TEXT NOT NULL,
+                  owner_phone TEXT NOT NULL,
+                  country_code TEXT NOT NULL,
+                  currency_code TEXT NOT NULL,
+                  payment_instructions TEXT NOT NULL,
+                  default_monthly_classes INTEGER NOT NULL DEFAULT 4,
+                  onboarding_completed INTEGER NOT NULL DEFAULT 1
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE teachers (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  name TEXT NOT NULL,
+                  phone TEXT NOT NULL,
+                  instruments TEXT NOT NULL,
+                  default_rate_per_class REAL NOT NULL DEFAULT 0,
+                  is_owner INTEGER NOT NULL DEFAULT 0,
+                  is_active INTEGER NOT NULL DEFAULT 1
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE students (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  full_name TEXT NOT NULL,
+                  phone TEXT NOT NULL,
+                  guardian_name TEXT NOT NULL,
+                  guardian_phone TEXT NOT NULL,
+                  modality TEXT NOT NULL,
+                  instrument TEXT NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  default_billing_type TEXT NOT NULL,
+                  default_pack_size INTEGER NOT NULL DEFAULT 4,
+                  default_price REAL NOT NULL DEFAULT 0,
+                  custom_teacher_rate REAL,
+                  general_notes TEXT NOT NULL,
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  created_at TEXT NOT NULL
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE billing_cycles (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  student_id INTEGER NOT NULL,
+                  title TEXT NOT NULL,
+                  billing_type TEXT NOT NULL,
+                  total_classes INTEGER NOT NULL,
+                  classes_taken INTEGER NOT NULL DEFAULT 0,
+                  total_price REAL NOT NULL,
+                  amount_paid REAL NOT NULL DEFAULT 0,
+                  start_date TEXT NOT NULL,
+                  is_active INTEGER NOT NULL DEFAULT 1
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE class_sessions (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  cycle_id INTEGER NOT NULL,
+                  student_id INTEGER NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  session_date TEXT NOT NULL,
+                  status TEXT NOT NULL,
+                  counts_as_taken INTEGER NOT NULL DEFAULT 1,
+                  topic_notes TEXT NOT NULL,
+                  homework TEXT NOT NULL,
+                  teacher_rate REAL NOT NULL DEFAULT 0,
+                  teacher_paid INTEGER NOT NULL DEFAULT 0
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE schedule_slots (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  student_id INTEGER NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  day_of_week INTEGER NOT NULL,
+                  start_time TEXT NOT NULL,
+                  duration_minutes INTEGER NOT NULL DEFAULT 60,
+                  room TEXT NOT NULL
+                )
+              ''');
+              await db.insert('app_settings', {
+                'id': 1,
+                'academy_name': 'Academia Antigua',
+                'owner_teacher_name': 'Profe Viejo',
+                'owner_phone': '3001112233',
+                'country_code': '57',
+                'currency_code': 'COP',
+                'payment_instructions': 'Nequi',
+                'default_monthly_classes': 4,
+                'onboarding_completed': 1,
+              });
+              await db.insert('teachers', {
+                'id': 1,
+                'name': 'Profe Viejo',
+                'phone': '3001112233',
+                'instruments': 'Guitarra',
+                'default_rate_per_class': 0,
+                'is_owner': 1,
+                'is_active': 1,
+              });
+              await db.insert('students', {
+                'id': 1,
+                'full_name': 'Alumno Migrado',
+                'phone': '3009998877',
+                'guardian_name': '',
+                'guardian_phone': '',
+                'modality': 'academia',
+                'instrument': 'Guitarra',
+                'teacher_id': 1,
+                'default_billing_type': 'pack',
+                'default_pack_size': 4,
+                'default_price': 160000,
+                'general_notes': '',
+                'is_active': 1,
+                'created_at': '2026-10-01',
+              });
+              await db.insert('billing_cycles', {
+                'id': 1,
+                'student_id': 1,
+                'title': 'Mensualidad Octubre',
+                'billing_type': 'pack',
+                'total_classes': 4,
+                'classes_taken': 1,
+                'total_price': 160000,
+                'amount_paid': 160000,
+                'start_date': '2026-10-01',
+                'is_active': 1,
+              });
+              await db.insert('schedule_slots', {
+                'id': 1,
+                'student_id': 1,
+                'teacher_id': 1,
+                'day_of_week': 1,
+                'start_time': '17:00',
+                'duration_minutes': 60,
+                'room': 'Iglesia',
+              });
+            },
+          ),
+        );
+
+        await DatabaseService.upgradeSchemaToV3(v2Db);
+        final migratedRepo = MusicAcademyRepository(
+          databaseService: DatabaseService(injectedDatabase: v2Db),
+        );
+        final students = await migratedRepo.getStudents();
+        final schedules = await migratedRepo.getClassSchedules();
+        final rooms = await migratedRepo.getRooms();
+
+        expect(students.length, 1);
+        expect(students.first.fullName, 'Alumno Migrado');
+        expect(students.first.enrolledInstruments.length, 1);
+        expect(schedules.length, 1);
+        expect(schedules.first.roomName, 'Iglesia');
+        expect(schedules.first.enrollments.length, 1);
+        expect(rooms.any((r) => r.name == 'Iglesia'), isTrue);
+        await v2Db.close();
+      },
+    );
+
+    test(
+      'Horarios grupales (3 alumnos), salones renombrables y múltiples días por estudiante',
+      () async {
+        // 1. Renombrar "Salón 1" -> "Iglesia" y crear "Escuelita"
+        final salon1 = viewModel.rooms.firstWhere((r) => r.name == 'Salón 1');
+        await viewModel.saveRoom(id: salon1.id, name: 'Iglesia');
+        final escuelitaId = await viewModel.saveRoom(name: 'Escuelita');
+
+        // 2. Crear 3 estudiantes
+        final ids = <int>[];
+        for (final name in ['Ana', 'Luis', 'Sofía']) {
+          final sid = await viewModel.createStudent(
+            fullName: name,
+            phone: '3000000000',
+            guardianName: '',
+            guardianPhone: '',
+            modality: Modality.academia,
+            instrument: 'Guitarra',
+            teacherId: 1,
+            billingType: BillingType.pack,
+            packSize: 4,
+            price: 160000,
+            generalNotes: '',
+            initialCycleTitle: 'Diciembre',
+          );
+          ids.add(sid);
+        }
+
+        // 3. Crear horario de Lunes 17:00-18:00 en "Iglesia" con los 3 estudiantes
+        final mondaySchedId = await viewModel.saveClassSchedule(
+          title: 'Grupo Lunes 5-6',
+          dayOfWeek: 1,
+          startTime: '17:00',
+          durationMinutes: 60,
+          roomId: salon1.id,
+          roomName: 'Iglesia',
+          teacherId: 1,
+          instrument: 'Guitarra',
+          enrolledStudentIds: ids,
+        );
+
+        // 4. Agregar un segundo día (Jueves 16:00 en Escuelita) para Ana
+        await viewModel.saveClassSchedule(
+          dayOfWeek: 4,
+          startTime: '16:00',
+          durationMinutes: 60,
+          roomId: escuelitaId,
+          roomName: 'Escuelita',
+          teacherId: 1,
+          instrument: 'Guitarra',
+          enrolledStudentIds: [ids.first],
+        );
+
+        final sched = viewModel.classSchedules.firstWhere(
+          (s) => s.id == mondaySchedId,
+        );
+        expect(sched.enrollments.length, 3);
+        expect(sched.timeRangeLabel, '17:00 - 18:00');
+        expect(sched.roomName, 'Iglesia');
+
+        // Ana debe aparecer en 2 días distintos
+        final anaSlots = await viewModel.getStudentScheduleSlots(ids.first);
+        expect(anaSlots.length, 2);
+
+        // 5. Pasar lista grupal a los 3 alumnos
+        await viewModel.recordGroupAttendance(
+          entries:
+              ids.map((sid) {
+                final st = viewModel.findStudentById(sid)!;
+                return (
+                  cycleId: st.activeCycle!.id,
+                  studentId: sid,
+                  teacherId: 1,
+                  status: AttendanceStatus.vista,
+                  countsAsTaken: true,
+                  instrument: 'Guitarra',
+                  teacherRateOverride: null as double?,
+                );
+              }).toList(),
+          topicNotes: 'Acordes básicos',
+          homework: 'Practicar ritmo',
+        );
+
+        for (final sid in ids) {
+          expect(viewModel.findStudentById(sid)!.classesTaken, 1);
+        }
+      },
+    );
+
+    test(
+      'Becas (100% y 50%), múltiples instrumentos por estudiante y agrupación por instrumento',
+      () async {
+        await viewModel.saveTeacher(
+          name: 'Profe Camila',
+          phone: '3101112233',
+          instruments: 'Técnica Vocal / Canto',
+          defaultRatePerClass: 30000,
+        );
+        final camila = viewModel.teachers.firstWhere(
+          (t) => t.name == 'Profe Camila',
+        );
+
+        // Estudiante con beca 100%
+        final fullBecaId = await viewModel.createStudent(
+          fullName: 'Daniel Becado',
+          phone: '3011112233',
+          guardianName: '',
+          guardianPhone: '',
+          modality: Modality.academia,
+          instrument: 'Piano / Teclado',
+          teacherId: 1,
+          billingType: BillingType.pack,
+          packSize: 4,
+          price: 180000,
+          generalNotes: '',
+          initialCycleTitle: 'Diciembre',
+          isScholarship: true,
+          scholarshipPercent: 100,
+          scholarshipReason: 'Rendimiento / Talento',
+        );
+
+        // Estudiante con beca 50% viendo Técnica Vocal (Camila) + Piano (Director)
+        final dualId = await viewModel.createStudent(
+          fullName: 'Valeria Dual',
+          phone: '3022223344',
+          guardianName: '',
+          guardianPhone: '',
+          modality: Modality.academia,
+          instrument: 'Técnica Vocal / Canto + Piano / Teclado',
+          teacherId: camila.id,
+          billingType: BillingType.pack,
+          packSize: 8,
+          price: 300000,
+          generalNotes: '',
+          initialCycleTitle: 'Diciembre',
+          isScholarship: true,
+          scholarshipPercent: 50,
+          scholarshipReason: 'Condición económica',
+          instruments: [
+            (
+              instrument: 'Técnica Vocal / Canto',
+              teacherId: camila.id,
+              customTeacherRate: null,
+            ),
+            (
+              instrument: 'Piano / Teclado',
+              teacherId: 1,
+              customTeacherRate: null,
+            ),
+          ],
+        );
+
+        final becado = viewModel.findStudentById(fullBecaId)!;
+        expect(becado.isFullScholarship, isTrue);
+        expect(becado.activeCycle!.totalPrice, 0.0);
+        expect(becado.paymentStatus, PaymentStatus.alDia);
+
+        final dual = viewModel.findStudentById(dualId)!;
+        expect(dual.hasPartialScholarship, isTrue);
+        expect(dual.activeCycle!.totalPrice, 150000.0);
+        expect(dual.instrumentList.length, 2);
+
+        // Agrupación por instrumento: Valeria aparece tanto en Piano como en Técnica Vocal
+        final grouped = viewModel.studentsGroupedByInstrument;
+        expect(grouped['Piano / Teclado']!.length, 2);
+        expect(grouped['Técnica Vocal / Canto']!.length, 1);
+
+        // Al registrar clase de Técnica Vocal, se liquida a Profe Camila ($30.000)
+        await viewModel.recordClassSession(
+          cycleId: dual.activeCycle!.id,
+          studentId: dual.id,
+          teacherId: camila.id,
+          status: AttendanceStatus.vista,
+          topicNotes: 'Respiración',
+          homework: '',
+          instrument: 'Técnica Vocal / Canto',
+        );
+        final camilaPayroll = viewModel.teacherPayrolls.firstWhere(
+          (p) => p.teacher.id == camila.id,
+        );
+        expect(camilaPayroll.unpaidTotalAmount, 30000);
+      },
+    );
+
+    test(
+      'Planificación de meses próximos (Enero) y pago por adelantado a profesores',
+      () async {
+        await viewModel.saveTeacher(
+          name: 'Profe Andrés',
+          phone: '3159990011',
+          instruments: 'Batería',
+          defaultRatePerClass: 35000,
+        );
+        final andres = viewModel.teachers.firstWhere(
+          (t) => t.name == 'Profe Andrés',
+        );
+
+        final stId = await viewModel.createStudent(
+          fullName: 'Camilo Batería',
+          phone: '3180001122',
+          guardianName: '',
+          guardianPhone: '',
+          modality: Modality.academia,
+          instrument: 'Batería',
+          teacherId: andres.id,
+          billingType: BillingType.pack,
+          packSize: 4,
+          price: 200000,
+          generalNotes: '',
+          initialCycleTitle: 'Diciembre 2026',
+          initialPeriodMonth: '2026-12',
+          initialStartDate: '2026-12-01',
+        );
+
+        // 1. Planificar Enero 2027 sin cerrar Diciembre 2026
+        final plannedCount = await viewModel.planMonthCycles(
+          periodMonth: '2027-01',
+          startDate: '2027-01-12',
+          studentIds: [stId],
+        );
+        expect(plannedCount, 1);
+        expect(
+          viewModel.findStudentById(stId)!.activeCycle!.resolvedPeriodMonth,
+          '2026-12',
+        );
+        expect(
+          viewModel.cycleForStudentInMonth(stId, '2027-01')!.status,
+          BillingCycleStatus.planned,
+        );
+
+        // 2. Activar Enero 2027
+        await viewModel.activatePlannedMonth('2027-01');
+        expect(
+          viewModel.findStudentById(stId)!.activeCycle!.resolvedPeriodMonth,
+          '2027-01',
+        );
+
+        // 3. Registrar pago por adelantado de Diciembre 2026 para Profe Andrés ($140.000)
+        final advanceId = await viewModel.recordTeacherAdvance(
+          teacher: andres,
+          periodMonth: '2026-12',
+          amount: 140000,
+          coversFullMonth: true,
+          paymentMethod: 'Nequi',
+          notes: 'Pago total diciembre por adelantado',
+          paymentDate: '2026-12-02',
+        );
+
+        var andresPayroll = viewModel.teacherPayrolls.firstWhere(
+          (p) => p.teacher.id == andres.id,
+        );
+        expect(andresPayroll.isMonthPrepaidInFull('2026-12'), isTrue);
+        expect(viewModel.financialSummary.academiaExpenses, 140000);
+
+        // 4. Si Andrés dicta una clase en 2026-12, queda cubierta automáticamente ($0 pendiente)
+        final cycleId = viewModel.findStudentById(stId)!.activeCycle!.id;
+        await viewModel.recordClassSession(
+          cycleId: cycleId,
+          studentId: stId,
+          teacherId: andres.id,
+          status: AttendanceStatus.vista,
+          topicNotes: 'Groove',
+          homework: '',
+          sessionDate: '2026-12-05',
+        );
+
+        andresPayroll = viewModel.teacherPayrolls.firstWhere(
+          (p) => p.teacher.id == andres.id,
+        );
+        expect(andresPayroll.unpaidClassesCount, 0);
+        expect(andresPayroll.unpaidTotalAmount, 0);
+
+        // 5. Si se anula el pago adelantado, se revierte el egreso y la sesión queda pendiente
+        await viewModel.deleteTeacherAdvance(advanceId);
+        andresPayroll = viewModel.teacherPayrolls.firstWhere(
+          (p) => p.teacher.id == andres.id,
+        );
+        expect(andresPayroll.unpaidClassesCount, 1);
+        expect(andresPayroll.unpaidTotalAmount, 35000);
+        expect(viewModel.financialSummary.academiaExpenses, 0);
+      },
+    );
+
+    testWidgets(
+      'Nuevas vistas (grupos, salones, becas, adelantos, meses) sin overflow en pantalla estrecha',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        late AppViewModel vm;
+        await tester.runAsync(() async {
+          final db = await DatabaseService.createInMemory(seedDemoData: true);
+          final repo = MusicAcademyRepository(databaseService: db);
+          vm = AppViewModel(repository: repo);
+          await vm.loadAll();
+        });
+
+        await tester.pumpWidget(MusicAcademyApp(viewModel: vm));
+        await tester.pumpAndSettle();
+
+        // 1. Alumnos -> agrupar por instrumento
+        await tester.tap(find.text('Alumnos'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Por Instrumento'));
+        await tester.pumpAndSettle();
+        expect(find.text('🎓 Becados'), findsOneWidget);
+
+        // 2. Agenda -> Salones + Crear Horario
+        await tester.tap(find.text('Agenda'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Salones'));
+        await tester.pumpAndSettle();
+        expect(find.text('Salones y Lugares de Clase'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await tester.pumpAndSettle();
+
+        // 3. Profes -> Pagar por Adelantado
+        await tester.tap(find.text('Profes'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Pagar por Adelantado').first,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Pagar por Adelantado'), findsWidgets);
+        await tester.tap(find.text('Pagar por Adelantado').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Registrar Pago por Adelantado'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await tester.pumpAndSettle();
+
+        // 4. Finanzas -> Planificar Meses
+        await tester.tap(find.text('Finanzas'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Planificar Meses'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Planificar Meses'));
+        await tester.pumpAndSettle();
+        expect(find.text('Organizar Meses y Punto de Inicio'), findsOneWidget);
       },
     );
   });

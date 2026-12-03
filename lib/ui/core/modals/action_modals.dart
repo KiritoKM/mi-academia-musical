@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../../domain/models/models.dart';
 import '../../../domain/services/whatsapp_template_service.dart';
+import '../../features/finance/month_planning_modal.dart';
+import '../../features/schedule/schedule_modals.dart';
 import '../../view_models/app_view_model.dart';
 import '../app_theme.dart';
 
@@ -24,21 +26,51 @@ class ActionModals {
       return;
     }
 
-    final assignedTeacher = viewModel.findTeacherById(student.teacherId);
-    final isExternalTeacher =
-        assignedTeacher != null && !assignedTeacher.isOwner;
-    final defaultTeacherRate =
-        isExternalTeacher
-            ? (student.customTeacherRate ??
-                assignedTeacher.defaultRatePerClass)
-            : 0.0;
+    final studentInstruments = student.instrumentList;
+    String selectedInstrument = studentInstruments.first;
+
+    ({Teacher? teacher, double defaultRate, bool isExternal, bool isPrepaidMonth})
+    resolveTeacherInfo(String inst) {
+      var teacherId = student.teacherId;
+      double? customRate = student.customTeacherRate;
+      for (final si in student.enrolledInstruments) {
+        if (si.instrument == inst) {
+          teacherId = si.teacherId;
+          customRate = si.customTeacherRate ?? customRate;
+          break;
+        }
+      }
+      final t = viewModel.findTeacherById(teacherId);
+      final isExt = t != null && !t.isOwner;
+      final rate = isExt ? (customRate ?? t.defaultRatePerClass) : 0.0;
+      var prepaid = false;
+      if (isExt) {
+        final currentMonth = PeriodHelper.currentMonthIso();
+        for (final p in viewModel.teacherPayrolls) {
+          if (p.teacher.id == t.id) {
+            prepaid =
+                p.isMonthPrepaidInFull(currentMonth) ||
+                p.remainingAdvanceCreditForMonth(currentMonth) >= rate;
+            break;
+          }
+        }
+      }
+      return (
+        teacher: t,
+        defaultRate: rate,
+        isExternal: isExt,
+        isPrepaidMonth: prepaid,
+      );
+    }
+
+    var teacherInfo = resolveTeacherInfo(selectedInstrument);
 
     AttendanceStatus selectedStatus = AttendanceStatus.vista;
     bool countsAsTaken = selectedStatus.defaultCountsAsTaken;
     final topicController = TextEditingController();
     final homeworkController = TextEditingController();
     final teacherRateController = TextEditingController(
-      text: defaultTeacherRate.round().toString(),
+      text: teacherInfo.defaultRate.round().toString(),
     );
 
     await showModalBottomSheet<void>(
@@ -112,6 +144,46 @@ class ActionModals {
                       ],
                     ),
                     const SizedBox(height: 16),
+                    if (studentInstruments.length > 1) ...[
+                      const Text(
+                        'Instrumento visto en esta clase:',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children:
+                            studentInstruments.map((inst) {
+                              return ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  inst,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                selected: selectedInstrument == inst,
+                                onSelected: (_) {
+                                  setModalState(() {
+                                    selectedInstrument = inst;
+                                    teacherInfo = resolveTeacherInfo(inst);
+                                    if (teacherInfo.isExternal) {
+                                      teacherRateController.text =
+                                          (selectedStatus.defaultPaysTeacher
+                                                  ? teacherInfo.defaultRate
+                                                  : 0)
+                                              .round()
+                                              .toString();
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     const Text(
                       'Estado de asistencia de la clase',
                       style: TextStyle(
@@ -133,10 +205,10 @@ class ActionModals {
                                 setModalState(() {
                                   selectedStatus = status;
                                   countsAsTaken = status.defaultCountsAsTaken;
-                                  if (isExternalTeacher) {
+                                  if (teacherInfo.isExternal) {
                                     teacherRateController.text =
                                         (status.defaultPaysTeacher
-                                                ? defaultTeacherRate
+                                                ? teacherInfo.defaultRate
                                                 : 0)
                                             .round()
                                             .toString();
@@ -180,8 +252,37 @@ class ActionModals {
                         },
                       ),
                     ),
-                    if (isExternalTeacher) ...[
+                    if (teacherInfo.isExternal && teacherInfo.teacher != null) ...[
                       const SizedBox(height: 12),
+                      if (teacherInfo.isPrepaidMonth)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F5E9),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.verified_rounded,
+                                size: 17,
+                                color: AppTheme.successColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${teacherInfo.teacher!.name} ya tiene este mes pagado por adelantado. Esta clase quedará cubierta automáticamente.',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.successColor,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       TextField(
                         controller: teacherRateController,
                         keyboardType: TextInputType.number,
@@ -190,10 +291,12 @@ class ActionModals {
                         ],
                         decoration: InputDecoration(
                           labelText:
-                              'Pago a ${assignedTeacher.name} por esta clase (COP)',
+                              'Pago a ${teacherInfo.teacher!.name} por esta clase (COP)',
                           prefixText: r'$ ',
                           helperText:
-                              'Se acumulará en la liquidación del profesor si es mayor a \$0',
+                              teacherInfo.isPrepaidMonth
+                                  ? 'Se descontará del pago adelantado del mes'
+                                  : 'Se acumulará en la liquidación del profesor si es mayor a \$0',
                         ),
                       ),
                     ],
@@ -230,7 +333,7 @@ class ActionModals {
                         ),
                         onPressed: () async {
                           final rate =
-                              isExternalTeacher
+                              teacherInfo.isExternal
                                   ? (double.tryParse(
                                         teacherRateController.text.trim(),
                                       ) ??
@@ -239,12 +342,14 @@ class ActionModals {
                           await viewModel.recordClassSession(
                             cycleId: cycle.id,
                             studentId: student.id,
-                            teacherId: student.teacherId,
+                            teacherId:
+                                teacherInfo.teacher?.id ?? student.teacherId,
                             status: selectedStatus,
                             countsAsTakenOverride: countsAsTaken,
                             topicNotes: topicController.text,
                             homework: homeworkController.text,
                             teacherRateOverride: rate,
+                            instrument: selectedInstrument,
                           );
                           if (sheetContext.mounted) {
                             Navigator.of(sheetContext).pop();
@@ -793,20 +898,26 @@ class ActionModals {
     required Student student,
   }) async {
     BillingType billingType = student.defaultBillingType;
+    String selectedMonth = viewModel.selectedPeriodMonth;
+    String selectedStartDate = PeriodHelper.defaultStartDateForMonth(
+      selectedMonth,
+    );
+    bool leaveAsPlanned =
+        selectedMonth.compareTo(PeriodHelper.currentMonthIso()) > 0;
     final classesController = TextEditingController(
       text:
           (billingType == BillingType.single ? 1 : student.defaultPackSize)
               .toString(),
     );
     final priceController = TextEditingController(
-      text: student.defaultPrice.round().toString(),
+      text: student.netDefaultPrice.round().toString(),
     );
     final initialPaymentController = TextEditingController(text: '0');
     final titleController = TextEditingController(
       text:
           billingType == BillingType.single
-              ? 'Clase Suelta (${student.instrument})'
-              : 'Mensualidad / Paquete (${student.defaultPackSize} clases)',
+              ? 'Clase Suelta (${student.instrumentsSummary})'
+              : '${PeriodHelper.formatMonth(selectedMonth)} (${student.defaultPackSize} clases)',
     );
     String selectedMethod = PaymentTransaction.colombianMethods.first;
 
@@ -885,11 +996,146 @@ class ActionModals {
                       },
                     ),
                     const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF6F7FB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E6F3)),
+                      ),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.chevron_left_rounded),
+                            onPressed: () {
+                              setModalState(() {
+                                selectedMonth = PeriodHelper.addMonths(
+                                  selectedMonth,
+                                  -1,
+                                );
+                                selectedStartDate =
+                                    PeriodHelper.defaultStartDateForMonth(
+                                      selectedMonth,
+                                    );
+                                leaveAsPlanned =
+                                    selectedMonth.compareTo(
+                                      PeriodHelper.currentMonthIso(),
+                                    ) >
+                                    0;
+                                if (billingType == BillingType.pack) {
+                                  titleController.text =
+                                      '${PeriodHelper.formatMonth(selectedMonth)} (${classesController.text} clases)';
+                                }
+                              });
+                            },
+                          ),
+                          Expanded(
+                            child: Text(
+                              PeriodHelper.formatMonth(selectedMonth),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.chevron_right_rounded),
+                            onPressed: () {
+                              setModalState(() {
+                                selectedMonth = PeriodHelper.addMonths(
+                                  selectedMonth,
+                                  1,
+                                );
+                                selectedStartDate =
+                                    PeriodHelper.defaultStartDateForMonth(
+                                      selectedMonth,
+                                    );
+                                leaveAsPlanned =
+                                    selectedMonth.compareTo(
+                                      PeriodHelper.currentMonthIso(),
+                                    ) >
+                                    0;
+                                if (billingType == BillingType.pack) {
+                                  titleController.text =
+                                      '${PeriodHelper.formatMonth(selectedMonth)} (${classesController.text} clases)';
+                                }
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 15,
+                          ),
+                          label: Text(
+                            'Inicio: $selectedStartDate',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () async {
+                            final parsed =
+                                DateTime.tryParse(selectedStartDate) ??
+                                DateTime.now();
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: parsed,
+                              firstDate: DateTime(2024),
+                              lastDate: DateTime(2032),
+                            );
+                            if (picked != null) {
+                              setModalState(() {
+                                selectedStartDate =
+                                    '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                              });
+                            }
+                          },
+                        ),
+                        if (student.isScholarship)
+                          Chip(
+                            backgroundColor: const Color(0xFFE8EAF6),
+                            label: Text(
+                              '${student.scholarshipBadgeLabel} aplicada',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.primaryColor,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Dejar como mes planeado (sin cerrar el mes actual)',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      value: leaveAsPlanned,
+                      onChanged: (v) {
+                        setModalState(() => leaveAsPlanned = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: titleController,
                       decoration: const InputDecoration(
                         labelText: 'Nombre del ciclo o paquete',
-                        hintText: 'Ej. Mensualidad Noviembre / Clase Suelta',
+                        hintText: 'Ej. Mensualidad Enero / Clase Suelta',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1010,6 +1256,17 @@ class ActionModals {
                             totalPrice: totalPrice,
                             initialPayment: initialPayment,
                             paymentMethod: selectedMethod,
+                            periodMonth: selectedMonth,
+                            startDate: selectedStartDate,
+                            status:
+                                leaveAsPlanned
+                                    ? BillingCycleStatus.planned
+                                    : BillingCycleStatus.active,
+                            basePrice: student.defaultPrice,
+                            discountPercent:
+                                student.isScholarship
+                                    ? student.scholarshipPercent
+                                    : 0.0,
                           );
                           if (sheetContext.mounted) {
                             Navigator.of(sheetContext).pop();
@@ -1074,9 +1331,42 @@ class ActionModals {
     final initialPaymentController = TextEditingController(text: '0');
     String initialPaymentMethod = PaymentTransaction.colombianMethods.first;
     bool addInitialSchedule = true;
-    int selectedDayOfWeek = DateTime.now().weekday;
+    final selectedDaysOfWeek = <int>{DateTime.now().weekday};
+    final selectedExistingScheduleIds = <int>{};
     final scheduleTimeController = TextEditingController(text: '16:00');
-    final scheduleRoomController = TextEditingController(text: 'Salón 1');
+    final scheduleRoomController = TextEditingController(
+      text:
+          viewModel.rooms.isNotEmpty
+              ? viewModel.rooms.first.name
+              : 'Salón 1',
+    );
+    int? selectedScheduleRoomId =
+        viewModel.rooms.isNotEmpty ? viewModel.rooms.first.id : null;
+
+    // Multi-instrumento y becas
+    final selectedInstruments = <String>{
+      if (existingStudent != null)
+        ...existingStudent.instrumentList
+      else
+        'Guitarra',
+    };
+    final customInstrumentController = TextEditingController();
+    final teacherByInstrument = <String, int>{
+      if (existingStudent != null)
+        for (final si in existingStudent.enrolledInstruments)
+          si.instrument: si.teacherId,
+    };
+
+    bool isScholarship = existingStudent?.isScholarship ?? false;
+    final scholarshipPercentController = TextEditingController(
+      text:
+          existingStudent != null && existingStudent.isScholarship
+              ? existingStudent.scholarshipPercent.round().toString()
+              : '100',
+    );
+    final scholarshipReasonController = TextEditingController(
+      text: existingStudent?.scholarshipReason ?? '',
+    );
 
     Modality selectedModality =
         existingStudent?.modality ??
@@ -1206,7 +1496,7 @@ class ActionModals {
                     ),
                     const SizedBox(height: 14),
                     const Text(
-                      'Instrumento / Área musical',
+                      'Instrumentos / Áreas musicales (puedes elegir varios)',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 13.5,
@@ -1217,39 +1507,80 @@ class ActionModals {
                       spacing: 6,
                       runSpacing: 6,
                       children:
-                          MusicInstruments.common.map((inst) {
-                            final isSelected =
-                                instrumentController.text.trim() == inst;
-                            return ChoiceChip(
+                          {
+                            ...MusicInstruments.common,
+                            ...selectedInstruments,
+                          }.map((inst) {
+                            final isSelected = selectedInstruments.contains(
+                              inst,
+                            );
+                            return FilterChip(
                               label: Text(
                                 inst,
                                 style: const TextStyle(fontSize: 12.5),
                               ),
                               selected: isSelected,
-                              onSelected: (_) {
+                              onSelected: (checked) {
                                 setModalState(() {
-                                  instrumentController.text = inst;
+                                  if (checked) {
+                                    selectedInstruments.add(inst);
+                                    teacherByInstrument.putIfAbsent(
+                                      inst,
+                                      () => selectedTeacherId,
+                                    );
+                                  } else if (selectedInstruments.length > 1) {
+                                    selectedInstruments.remove(inst);
+                                  }
+                                  instrumentController.text =
+                                      selectedInstruments.join(' + ');
                                 });
                               },
                             );
                           }).toList(),
                     ),
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: instrumentController,
-                      decoration: const InputDecoration(
-                        labelText:
-                            'Instrumento (puedes elegir arriba o escribir otro)',
-                        prefixIcon: Icon(Icons.music_note_rounded),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: customInstrumentController,
+                            decoration: const InputDecoration(
+                              labelText: 'Agregar otro instrumento (opcional)',
+                              hintText: 'Ej. Chelo, Flauta Traversa',
+                              prefixIcon: Icon(Icons.music_note_rounded),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          onPressed: () {
+                            final extra = customInstrumentController.text.trim();
+                            if (extra.isEmpty) return;
+                            setModalState(() {
+                              selectedInstruments.add(extra);
+                              teacherByInstrument.putIfAbsent(
+                                extra,
+                                () => selectedTeacherId,
+                              );
+                              instrumentController.text = selectedInstruments
+                                  .join(' + ');
+                              customInstrumentController.clear();
+                            });
+                          },
+                          child: const Text('Añadir'),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       isExpanded: true,
                       initialValue: selectedTeacherId,
-                      decoration: const InputDecoration(
-                        labelText: 'Profesor asignado',
-                        prefixIcon: Icon(Icons.badge_outlined),
+                      decoration: InputDecoration(
+                        labelText:
+                            selectedInstruments.length > 1
+                                ? 'Profesor principal asignado'
+                                : 'Profesor asignado',
+                        prefixIcon: const Icon(Icons.badge_outlined),
                       ),
                       items:
                           viewModel.teachers.map((t) {
@@ -1273,6 +1604,50 @@ class ActionModals {
                         }
                       },
                     ),
+                    if (selectedInstruments.length > 1 &&
+                        viewModel.teachers.length > 1) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Profesor por cada instrumento:',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ...selectedInstruments.map((inst) {
+                        final assignedId =
+                            teacherByInstrument[inst] ?? selectedTeacherId;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: DropdownButtonFormField<int>(
+                            isExpanded: true,
+                            initialValue: assignedId,
+                            decoration: InputDecoration(
+                              labelText: inst,
+                              isDense: true,
+                            ),
+                            items:
+                                viewModel.teachers.map((t) {
+                                  return DropdownMenuItem<int>(
+                                    value: t.id,
+                                    child: Text(
+                                      t.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  );
+                                }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setModalState(() {
+                                  teacherByInstrument[inst] = val;
+                                });
+                              }
+                            },
+                          ),
+                        );
+                      }),
+                    ],
                     if (isExternalTeacher) ...[
                       const SizedBox(height: 10),
                       TextField(
@@ -1345,6 +1720,7 @@ class ActionModals {
                           flex: 2,
                           child: TextField(
                             controller: priceController,
+                            onChanged: (_) => setModalState(() {}),
                             keyboardType: TextInputType.number,
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
@@ -1353,12 +1729,162 @@ class ActionModals {
                               labelText:
                                   selectedBillingType == BillingType.single
                                       ? 'Precio Clase Suelta (COP)'
-                                      : 'Precio Mensualidad / Paquete (COP)',
+                                      : 'Precio Base Mensualidad (COP)',
                               prefixText: r'$ ',
                             ),
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color:
+                          isScholarship
+                              ? const Color(0xFFE8EAF6)
+                              : const Color(0xFFF6F7FB),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: Color(0xFFE2E6F3)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SwitchListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Estudiante con Beca (rendimiento, económica, etc.)',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            value: isScholarship,
+                            onChanged: (val) {
+                              setModalState(() {
+                                isScholarship = val;
+                                if (val &&
+                                    scholarshipPercentController.text
+                                        .trim()
+                                        .isEmpty) {
+                                  scholarshipPercentController.text = '100';
+                                }
+                              });
+                            },
+                          ),
+                          if (isScholarship) ...[
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children:
+                                  const ['100', '75', '50', '25'].map((pct) {
+                                    return ChoiceChip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        '$pct%',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      selected:
+                                          scholarshipPercentController.text
+                                              .trim() ==
+                                          pct,
+                                      onSelected: (_) {
+                                        setModalState(() {
+                                          scholarshipPercentController.text =
+                                              pct;
+                                        });
+                                      },
+                                    );
+                                  }).toList(),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: scholarshipPercentController,
+                                    onChanged: (_) => setModalState(() {}),
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: '% Beca',
+                                      suffixText: '%',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    () {
+                                      final base =
+                                          double.tryParse(
+                                            priceController.text.trim(),
+                                          ) ??
+                                          0.0;
+                                      final pct =
+                                          (double.tryParse(
+                                                    scholarshipPercentController
+                                                        .text
+                                                        .trim(),
+                                                  ) ??
+                                                  0.0)
+                                              .clamp(0.0, 100.0);
+                                      final net =
+                                          (base * (1.0 - pct / 100.0))
+                                              .roundToDouble();
+                                      return 'Neto a pagar: ${CopFormatter.format(net)}';
+                                    }(),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children:
+                                  ScholarshipReasons.common.map((r) {
+                                    return ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        r,
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                      onPressed: () {
+                                        setModalState(() {
+                                          scholarshipReasonController.text = r;
+                                        });
+                                      },
+                                    );
+                                  }).toList(),
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: scholarshipReasonController,
+                              decoration: const InputDecoration(
+                                labelText: 'Motivo de la beca (opcional)',
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                        ],
+                      ),
+                    ),
                     ),
                     if (!isEditing) ...[
                       const SizedBox(height: 12),
@@ -1438,8 +1964,51 @@ class ActionModals {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (viewModel.classSchedules.isNotEmpty) ...[
+                                const Text(
+                                  'Unir a horarios grupales existentes (opcional):',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children:
+                                      viewModel.classSchedules.map((sched) {
+                                        final picked =
+                                            selectedExistingScheduleIds
+                                                .contains(sched.id);
+                                        return FilterChip(
+                                          visualDensity: VisualDensity.compact,
+                                          label: Text(
+                                            '${sched.shortDayLabel} ${sched.startTime} • ${sched.roomName}',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                          selected: picked,
+                                          onSelected: (v) {
+                                            setModalState(() {
+                                              if (v) {
+                                                selectedExistingScheduleIds.add(
+                                                  sched.id,
+                                                );
+                                              } else {
+                                                selectedExistingScheduleIds
+                                                    .remove(sched.id);
+                                              }
+                                            });
+                                          },
+                                        );
+                                      }).toList(),
+                                ),
+                                const Divider(height: 16),
+                              ],
                               const Text(
-                                'Día de la semana:',
+                                'Días de la semana (puedes elegir varios):',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
@@ -1451,24 +2020,67 @@ class ActionModals {
                                 runSpacing: 6,
                                 children:
                                     ScheduleSlot.dayNames.entries.map((entry) {
-                                      final selected =
-                                          selectedDayOfWeek == entry.key;
-                                      return ChoiceChip(
+                                      final selected = selectedDaysOfWeek
+                                          .contains(entry.key);
+                                      return FilterChip(
                                         visualDensity: VisualDensity.compact,
                                         label: Text(
                                           entry.value,
                                           style: const TextStyle(fontSize: 12),
                                         ),
                                         selected: selected,
-                                        onSelected: (_) {
+                                        onSelected: (v) {
                                           setModalState(() {
-                                            selectedDayOfWeek = entry.key;
+                                            if (v) {
+                                              selectedDaysOfWeek.add(entry.key);
+                                            } else {
+                                              selectedDaysOfWeek.remove(
+                                                entry.key,
+                                              );
+                                            }
                                           });
                                         },
                                       );
                                     }).toList(),
                               ),
                               const SizedBox(height: 10),
+                              const Text(
+                                'Salón / Sede:',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children:
+                                    viewModel.rooms.map((r) {
+                                      final picked =
+                                          selectedScheduleRoomId == r.id ||
+                                          scheduleRoomController.text.trim() ==
+                                              r.name;
+                                      return ChoiceChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(
+                                          r.name,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                        selected: picked,
+                                        onSelected: (_) {
+                                          setModalState(() {
+                                            selectedScheduleRoomId = r.id;
+                                            scheduleRoomController.text =
+                                                r.name;
+                                          });
+                                        },
+                                      );
+                                    }).toList(),
+                              ),
+                              const SizedBox(height: 8),
                               const Text(
                                 'Hora de inicio y Lugar:',
                                 style: TextStyle(
@@ -1618,6 +2230,29 @@ class ActionModals {
                                   )
                                   : null;
 
+                          final resolvedInstruments =
+                              selectedInstruments
+                                  .map(
+                                    (inst) => (
+                                      instrument: inst,
+                                      teacherId:
+                                          teacherByInstrument[inst] ??
+                                          selectedTeacherId,
+                                      customTeacherRate: customRate,
+                                    ),
+                                  )
+                                  .toList();
+                          final summaryInst = selectedInstruments.join(' + ');
+                          final pct =
+                              isScholarship
+                                  ? (double.tryParse(
+                                            scholarshipPercentController.text
+                                                .trim(),
+                                          ) ??
+                                          100.0)
+                                      .clamp(0.0, 100.0)
+                                  : 0.0;
+
                           if (isEditing) {
                             await viewModel.updateStudent(
                               studentId: existingStudent.id,
@@ -1626,10 +2261,7 @@ class ActionModals {
                               guardianName: guardianNameController.text,
                               guardianPhone: guardianPhoneController.text,
                               modality: selectedModality,
-                              instrument:
-                                  instrumentController.text.trim().isNotEmpty
-                                      ? instrumentController.text.trim()
-                                      : 'Guitarra',
+                              instrument: summaryInst,
                               teacherId: selectedTeacherId,
                               defaultBillingType: selectedBillingType,
                               defaultPackSize: packSize,
@@ -1637,6 +2269,11 @@ class ActionModals {
                               customTeacherRate: customRate,
                               generalNotes: notesController.text,
                               updateCurrentCycleTotals: updateActiveCycleOnEdit,
+                              instruments: resolvedInstruments,
+                              isScholarship: isScholarship,
+                              scholarshipPercent: pct,
+                              scholarshipReason:
+                                  scholarshipReasonController.text,
                             );
                           } else {
                             final initialPaid =
@@ -1644,16 +2281,43 @@ class ActionModals {
                                   initialPaymentController.text.trim(),
                                 ) ??
                                 0.0;
+                            final multiSchedules =
+                                addInitialSchedule &&
+                                        selectedDaysOfWeek.isNotEmpty
+                                    ? selectedDaysOfWeek
+                                        .map(
+                                          (day) => (
+                                            dayOfWeek: day,
+                                            startTime:
+                                                scheduleTimeController.text
+                                                        .trim()
+                                                        .isNotEmpty
+                                                    ? scheduleTimeController
+                                                        .text
+                                                        .trim()
+                                                    : '16:00',
+                                            durationMinutes: 60,
+                                            roomId: selectedScheduleRoomId,
+                                            roomName:
+                                                scheduleRoomController.text
+                                                        .trim()
+                                                        .isNotEmpty
+                                                    ? scheduleRoomController
+                                                        .text
+                                                        .trim()
+                                                    : 'Salón 1',
+                                            instrument: summaryInst,
+                                          ),
+                                        )
+                                        .toList()
+                                    : null;
                             await viewModel.createStudent(
                               fullName: fullName,
                               phone: phoneController.text,
                               guardianName: guardianNameController.text,
                               guardianPhone: guardianPhoneController.text,
                               modality: selectedModality,
-                              instrument:
-                                  instrumentController.text.trim().isNotEmpty
-                                      ? instrumentController.text.trim()
-                                      : 'Guitarra',
+                              instrument: summaryInst,
                               teacherId: selectedTeacherId,
                               billingType: selectedBillingType,
                               packSize: packSize,
@@ -1666,16 +2330,16 @@ class ActionModals {
                                       : 'Mensualidad ($packSize clases)',
                               initialPaymentAmount: initialPaid,
                               initialPaymentMethod: initialPaymentMethod,
-                              scheduleDayOfWeek:
-                                  addInitialSchedule ? selectedDayOfWeek : null,
-                              scheduleStartTime:
+                              instruments: resolvedInstruments,
+                              isScholarship: isScholarship,
+                              scholarshipPercent: pct,
+                              scholarshipReason:
+                                  scholarshipReasonController.text,
+                              existingScheduleIds:
                                   addInitialSchedule
-                                      ? scheduleTimeController.text
+                                      ? selectedExistingScheduleIds.toList()
                                       : null,
-                              scheduleRoom:
-                                  addInitialSchedule
-                                      ? scheduleRoomController.text
-                                      : null,
+                              multipleSchedules: multiSchedules,
                             );
                           }
 
@@ -1858,6 +2522,36 @@ class ActionModals {
                     },
                   ),
                 ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.meeting_room_outlined, size: 17),
+                        label: const Text('Salones'),
+                        onPressed: () {
+                          ScheduleModals.showRoomsManagerModal(
+                            context,
+                            viewModel: viewModel,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.calendar_month_outlined, size: 17),
+                        label: const Text('Mes de inicio'),
+                        onPressed: () {
+                          MonthPlanningModal.showMonthPlanningModal(
+                            context,
+                            viewModel: viewModel,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1912,12 +2606,10 @@ class ActionModals {
       '18:00',
       '19:00',
     ];
-    const commonRooms = [
-      'Salón 1',
-      'Salón 2',
-      'Domicilio',
-      'Virtual',
-    ];
+    final commonRooms =
+        viewModel.rooms.isNotEmpty
+            ? viewModel.rooms.map((r) => r.name).toList()
+            : const ['Salón 1', 'Salón 2', 'Domicilio', 'Virtual'];
 
     await showModalBottomSheet<void>(
       context: context,

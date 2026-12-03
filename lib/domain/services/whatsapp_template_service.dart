@@ -34,7 +34,19 @@ class WhatsAppTemplateService {
 
     if (cycle == null) {
       return 'Hola $recipient, te saluda $senderLabel. '
-          'Te escribo respecto a las clases de ${student.instrument} de ${student.fullName}.';
+          'Te escribo respecto a las clases de ${student.instrumentsSummary} de ${student.fullName}.';
+    }
+
+    if (student.isFullScholarship || cycle.totalPrice <= 0) {
+      final reasonSuffix =
+          student.scholarshipReason.trim().isNotEmpty
+              ? ' (${student.scholarshipReason.trim()})'
+              : '';
+      return 'Hola *$recipient* 👋, te saluda *$senderLabel*.\n\n'
+          'Te comparto el estado del ciclo *${cycle.title}* de *${student.instrumentsSummary}* de *${student.fullName}* ($reasonSuffix):\n'
+          '• *Clases vistas:* ${cycle.classesTaken} de ${cycle.totalClasses} (faltan ${cycle.classesRemaining})\n'
+          '• *Estado:* Estudiante becado (100% cubierto)\n\n'
+          '¡Seguimos avanzando con toda la energía musical! 🎵';
     }
 
     final totalFormatted = CopFormatter.format(cycle.totalPrice);
@@ -45,10 +57,16 @@ class WhatsAppTemplateService {
       ..writeln('Hola *$recipient* 👋, te saluda *$senderLabel*.')
       ..writeln()
       ..writeln(
-        'Te comparto el estado actual del ciclo *${cycle.title}* de clases de *${student.instrument}* (${student.fullName}):',
+        'Te comparto el estado actual del ciclo *${cycle.title}* de clases de *${student.instrumentsSummary}* (${student.fullName}):',
       )
-      ..writeln('• *Clases vistas:* ${cycle.classesTaken} de ${cycle.totalClasses} (faltan ${cycle.classesRemaining})')
-      ..writeln('• *Valor del ciclo:* $totalFormatted')
+      ..writeln('• *Clases vistas:* ${cycle.classesTaken} de ${cycle.totalClasses} (faltan ${cycle.classesRemaining})');
+    if (student.hasPartialScholarship) {
+      buffer.writeln(
+        '• *Beca aplicada:* ${student.scholarshipBadgeLabel}${student.scholarshipReason.isNotEmpty ? " (${student.scholarshipReason})" : ""}',
+      );
+    }
+    buffer
+      ..writeln('• *Valor neto del ciclo:* $totalFormatted')
       ..writeln('• *Total abonado:* $paidFormatted')
       ..writeln('• *Saldo pendiente:* *$dueFormatted*');
 
