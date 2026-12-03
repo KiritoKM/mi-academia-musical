@@ -216,6 +216,7 @@ class AcademySettings {
     required this.defaultMonthlyClasses,
     this.onboardingCompleted = false,
     this.planningStartMonth = '',
+    this.themeMode = 'system',
   });
 
   final String academyName;
@@ -227,6 +228,7 @@ class AcademySettings {
   final int defaultMonthlyClasses;
   final bool onboardingCompleted;
   final String planningStartMonth;
+  final String themeMode;
 
   factory AcademySettings.defaults() {
     return const AcademySettings(
@@ -239,6 +241,7 @@ class AcademySettings {
       defaultMonthlyClasses: 4,
       onboardingCompleted: false,
       planningStartMonth: '',
+      themeMode: 'system',
     );
   }
 
@@ -252,6 +255,7 @@ class AcademySettings {
     int? defaultMonthlyClasses,
     bool? onboardingCompleted,
     String? planningStartMonth,
+    String? themeMode,
   }) {
     return AcademySettings(
       academyName: academyName ?? this.academyName,
@@ -264,6 +268,7 @@ class AcademySettings {
           defaultMonthlyClasses ?? this.defaultMonthlyClasses,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
       planningStartMonth: planningStartMonth ?? this.planningStartMonth,
+      themeMode: themeMode ?? this.themeMode,
     );
   }
 
@@ -278,6 +283,7 @@ class AcademySettings {
       'default_monthly_classes': defaultMonthlyClasses,
       'onboarding_completed': onboardingCompleted ? 1 : 0,
       'planning_start_month': planningStartMonth,
+      'theme_mode': themeMode,
     };
   }
 
@@ -300,6 +306,7 @@ class AcademySettings {
       defaultMonthlyClasses: (map['default_monthly_classes'] as int?) ?? 4,
       onboardingCompleted: (map['onboarding_completed'] as num? ?? 0).toInt() == 1,
       planningStartMonth: (map['planning_start_month'] as String?) ?? '',
+      themeMode: (map['theme_mode'] as String?) ?? 'system',
     );
   }
 }

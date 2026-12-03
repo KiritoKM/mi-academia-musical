@@ -25,7 +25,7 @@ class DatabaseService {
     final db = await databaseFactoryFfi.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         singleInstance: false,
         onCreate: (db, version) async {
           await _createSchema(db);
@@ -46,6 +46,9 @@ class DatabaseService {
           if (oldVersion < 3) {
             await upgradeSchemaToV3(db);
           }
+          if (oldVersion < 4) {
+            await upgradeSchemaToV4(db);
+          }
         },
       ),
     );
@@ -63,7 +66,7 @@ class DatabaseService {
 
     return openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await _createSchema(db);
         await _seedInitialSettingsAndOwner(db, onboardingCompleted: false);
@@ -77,6 +80,9 @@ class DatabaseService {
         }
         if (oldVersion < 3) {
           await upgradeSchemaToV3(db);
+        }
+        if (oldVersion < 4) {
+          await upgradeSchemaToV4(db);
         }
       },
     );
@@ -94,7 +100,8 @@ class DatabaseService {
         payment_instructions TEXT NOT NULL,
         default_monthly_classes INTEGER NOT NULL DEFAULT 4,
         onboarding_completed INTEGER NOT NULL DEFAULT 0,
-        planning_start_month TEXT NOT NULL DEFAULT ''
+        planning_start_month TEXT NOT NULL DEFAULT '',
+        theme_mode TEXT NOT NULL DEFAULT 'system'
       )
     ''');
 
@@ -495,6 +502,17 @@ class DatabaseService {
     }
   }
 
+  /// Migra una base de datos existente de v3 a v4 preservando todos los datos.
+  static Future<void> upgradeSchemaToV4(DatabaseExecutor db) async {
+    try {
+      await db.execute(
+        "ALTER TABLE app_settings ADD COLUMN theme_mode TEXT NOT NULL DEFAULT 'system'",
+      );
+    } catch (_) {
+      // La columna ya existe
+    }
+  }
+
   static Future<void> _seedInitialSettingsAndOwner(
     Database db, {
     bool onboardingCompleted = false,
@@ -510,6 +528,7 @@ class DatabaseService {
       'default_monthly_classes': 4,
       'onboarding_completed': onboardingCompleted ? 1 : 0,
       'planning_start_month': PeriodHelper.currentMonthIso(),
+      'theme_mode': 'system',
     });
 
     await db.insert('teachers', {

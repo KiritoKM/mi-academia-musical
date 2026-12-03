@@ -1,8 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/models.dart';
 import '../../view_models/app_view_model.dart';
 import '../app_theme.dart';
 import '../modals/action_modals.dart';
+import 'academy_card.dart';
+import 'class_beat_bar.dart';
+import 'status_pill.dart';
 
 class StudentCard extends StatelessWidget {
   const StudentCard({
@@ -18,342 +22,258 @@ class StudentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.academyColors;
     final cycle = student.activeCycle;
     final status = student.paymentStatus;
-    final statusColor = AppTheme.paymentStatusColor(status);
-    final statusBg = AppTheme.paymentStatusBackground(status);
-    final modalityColor = AppTheme.modalityColor(student.modality);
-    final modalityBg = AppTheme.modalityBackground(student.modality);
+    final statusColor = AppTheme.statusColorOf(context, status);
+    final statusBg = AppTheme.statusContainerOf(context, status);
+    final modalityColor = AppTheme.modalityColorOf(context, student.modality);
+    final modalityBg = AppTheme.modalityContainerOf(context, student.modality);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
+    return AcademyCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 6),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Fila 1: Avatar instrumento + Nombre/Subtítulo + Estado
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Cabecera: Instrumento, Nombre, Modalidad y Estado de Pago
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: modalityBg,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      AppTheme.instrumentIcon(student.instrument),
-                      color: modalityColor,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: modalityBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  AppTheme.instrumentIcon(student.instrument),
+                  color: modalityColor,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                student.fullName,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+                        Expanded(
+                          child: Text(
+                            student.fullName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: modalityBg,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                student.modality.label,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: modalityColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${student.instrumentsSummary} • ${student.teacherName ?? "Profe Titular"}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey.shade700,
-                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        if (student.isScholarship)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEDE7F6),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '🎓 ${student.scholarshipBadgeLabel}${student.scholarshipReason.trim().isNotEmpty ? " • ${student.scholarshipReason.trim()}" : ""}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF4527A0),
-                                ),
-                              ),
-                            ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: StatusPill(
+                            label: status.label,
+                            foregroundColor: statusColor,
+                            backgroundColor: statusBg,
+                            icon: AppTheme.paymentStatusIcon(status),
+                            fontSize: 11,
                           ),
-                        if (student.guardianName.trim().isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Acudiente: ${student.guardianName}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: Colors.grey.shade600,
-                              ),
-                            ),
-                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Bloque de Clases del Mes y Estado de Pago / Abonos
-              if (cycle != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8F9FD),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE7EAF3)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${cycle.title} (${CopFormatter.format(cycle.totalPrice)})',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${student.instrumentsSummary} • ${student.teacherName ?? "Profe Titular"}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: c.textSecondary,
+                              fontWeight: FontWeight.w500,
                             ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: statusBg,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  AppTheme.paymentStatusIcon(status),
-                                  size: 13,
-                                  color: statusColor,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  status.label,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: statusColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Progreso de Clases Vistas vs Faltantes
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              'Clases vistas: ${cycle.classesTaken} de ${cycle.totalClasses}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              cycle.classesRemaining == 0
-                                  ? '¡Paquete completado!'
-                                  : 'Le faltan ${cycle.classesRemaining} ${cycle.classesRemaining == 1 ? "clase" : "clases"}',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.bold,
-                                color:
-                                    cycle.classesRemaining == 0
-                                        ? AppTheme.warningColor
-                                        : AppTheme.primaryColor,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: LinearProgressIndicator(
-                          value: cycle.classProgress,
-                          minHeight: 7,
-                          backgroundColor: const Color(0xFFE1E5F2),
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            cycle.classesRemaining == 0
-                                ? AppTheme.warningColor
-                                : AppTheme.primaryColor,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Detalle de Pago / Abono / Saldo Pendiente
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              'Abonado: ${CopFormatter.format(cycle.amountPaid)}',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: Colors.grey.shade800,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
+                        if (student.modality == Modality.particular) ...[
                           const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              cycle.balanceDue > 0
-                                  ? 'Falta pagar: ${CopFormatter.format(cycle.balanceDue)}'
-                                  : 'Pagado 100% (${CopFormatter.format(cycle.totalPrice)})',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.bold,
-                                color:
-                                    cycle.balanceDue > 0
-                                        ? AppTheme.dangerColor
-                                        : AppTheme.successColor,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
+                          Text(
+                            'Particular',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: modalityColor,
                             ),
                           ),
                         ],
+                      ],
+                    ),
+                    if (student.isScholarship) ...[
+                      const SizedBox(height: 5),
+                      StatusPill(
+                        icon: Icons.school_rounded,
+                        label:
+                            '${student.scholarshipBadgeLabel}${student.scholarshipReason.trim().isNotEmpty ? " • ${student.scholarshipReason.trim()}" : ""}',
+                        foregroundColor: c.gold,
+                        backgroundColor: c.goldContainer,
+                        fontSize: 11,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          if (cycle != null) ...[
+            const SizedBox(height: 12),
+            // Fila 2: Progreso musical (ClassBeatBar) + Saldo directo
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: ClassBeatBar(
+                    classesTaken: cycle.classesTaken,
+                    totalClasses: cycle.totalClasses,
+                    compact: true,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        cycle.balanceDue > 0 ? 'Falta por pagar' : 'Pagado',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        cycle.balanceDue > 0
+                            ? CopFormatter.format(cycle.balanceDue)
+                            : CopFormatter.format(cycle.totalPrice),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.tabular(
+                          TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color:
+                                cycle.balanceDue > 0 ? c.danger : c.success,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
               ],
+            ),
+          ],
 
-              // Botones de acción rápida en 1 toque
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.check_circle_outline, size: 17),
-                      label: const Text(
-                        '+ Clase',
-                        style: TextStyle(fontSize: 12.5),
+          const SizedBox(height: 10),
+          const Divider(height: 1),
+
+          // Fila 3: Acciones rápidas integradas sin bordes pesados
+          Row(
+            children: [
+              Expanded(
+                child: _QuickCardAction(
+                  icon: Icons.check_circle_outline_rounded,
+                  label: '+ Clase',
+                  color: Theme.of(context).colorScheme.primary,
+                  onTap:
+                      () => ActionModals.showRecordClassModal(
+                        context,
+                        viewModel: viewModel,
+                        student: student,
                       ),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                ),
+              ),
+              Expanded(
+                child: _QuickCardAction(
+                  icon: Icons.payments_outlined,
+                  label: student.balanceDue > 0 ? '+ Abono' : '+ Pago',
+                  color: c.success,
+                  onTap:
+                      () => ActionModals.showRecordPaymentModal(
+                        context,
+                        viewModel: viewModel,
+                        student: student,
                       ),
-                      onPressed:
-                          () => ActionModals.showRecordClassModal(
-                            context,
-                            viewModel: viewModel,
-                            student: student,
-                          ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.payments_outlined, size: 17),
-                      label: Text(
-                        student.balanceDue > 0 ? '+ Abono' : '+ Pago',
-                        style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
+              Expanded(
+                child: _QuickCardAction(
+                  icon: Icons.chat_rounded,
+                  label: 'WhatsApp',
+                  color: c.whatsapp,
+                  onTap:
+                      () => ActionModals.showWhatsAppModal(
+                        context,
+                        viewModel: viewModel,
+                        student: student,
                       ),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: AppTheme.successColor,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                      ),
-                      onPressed:
-                          () => ActionModals.showRecordPaymentModal(
-                            context,
-                            viewModel: viewModel,
-                            student: student,
-                          ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      icon: const Icon(Icons.chat_rounded, size: 16),
-                      label: const Text(
-                        'WhatsApp',
-                        style: TextStyle(fontSize: 12.5),
-                      ),
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: const Color(0xFFE6F7ED),
-                        foregroundColor: AppTheme.whatsappColor,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                      ),
-                      onPressed:
-                          () => ActionModals.showWhatsAppModal(
-                            context,
-                            viewModel: viewModel,
-                            student: student,
-                          ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickCardAction extends StatelessWidget {
+  const _QuickCardAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

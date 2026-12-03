@@ -97,6 +97,26 @@ class AppViewModel extends ChangeNotifier {
   String _searchQuery = '';
   String get searchQuery => _searchQuery;
 
+  String get themeModeKey => _settings.themeMode;
+
+  int get activeStudentFiltersCount {
+    int count = 0;
+    if (_modalityFilter != null) count++;
+    if (_paymentFilter != null) count++;
+    if (_teacherFilterId != null) count++;
+    if (_onlyLowClassesFilter) count++;
+    if (_instrumentFilter != null) count++;
+    if (_onlyScholarshipFilter) count++;
+    return count;
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    if (_settings.themeMode == mode) return;
+    _settings = _settings.copyWith(themeMode: mode);
+    notifyListeners();
+    await _repository.updateSettings(_settings);
+  }
+
   void setModalityFilter(Modality? modality) {
     _modalityFilter = modality;
     notifyListeners();

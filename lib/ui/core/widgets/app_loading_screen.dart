@@ -26,7 +26,7 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
-    _scaleAnimation = Tween<double>(begin: 0.96, end: 1.04).animate(
+    _scaleAnimation = Tween<double>(begin: 0.97, end: 1.03).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
   }
@@ -40,7 +40,7 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1C2159),
+      backgroundColor: const Color(0xFF171D4B),
       body: SafeArea(
         child: Center(
           child: Padding(
@@ -51,17 +51,14 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
                 ScaleTransition(
                   scale: _scaleAnimation,
                   child: Container(
-                    width: 190,
-                    height: 190,
+                    width: 180,
+                    height: 180,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFFD54F).withValues(alpha: 0.25),
-                          blurRadius: 32,
-                          spreadRadius: 4,
-                        ),
-                      ],
+                      border: Border.all(
+                        color: const Color(0xFFF0BC5E).withValues(alpha: 0.35),
+                        width: 2,
+                      ),
                     ),
                     child: ClipOval(
                       child: Image.asset(
@@ -70,8 +67,8 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
                         errorBuilder:
                             (_, _, _) => const Icon(
                               Icons.music_note_rounded,
-                              size: 80,
-                              color: Color(0xFFFFD54F),
+                              size: 76,
+                              color: Color(0xFFF0BC5E),
                             ),
                       ),
                     ),
@@ -85,28 +82,28 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
                     color: Colors.white,
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
-                    letterSpacing: 0.4,
+                    letterSpacing: 0.2,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   widget.subtitle,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white70,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.72),
                     fontSize: 13.5,
                   ),
                 ),
                 const SizedBox(height: 28),
                 SizedBox(
-                  width: 160,
+                  width: 150,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: const LinearProgressIndicator(
-                      minHeight: 5,
-                      backgroundColor: Color(0xFF2E3782),
+                      minHeight: 4,
+                      backgroundColor: Color(0xFF28357A),
                       valueColor: AlwaysStoppedAnimation<Color>(
-                        Color(0xFFFFCA28),
+                        Color(0xFFF0BC5E),
                       ),
                     ),
                   ),

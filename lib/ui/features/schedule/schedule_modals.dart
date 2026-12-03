@@ -50,14 +50,11 @@ class ScheduleModals {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetCtx) {
         return ListenableBuilder(
           listenable: viewModel,
           builder: (context, _) {
+            final c = context.academyColors;
             final rooms = viewModel.rooms;
             return Padding(
               padding: EdgeInsets.only(
@@ -104,9 +101,9 @@ class ScheduleModals {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF6F7FB),
+                          color: c.surfaceSubtle,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE2E6F3)),
+                          border: Border.all(color: c.borderSubtle),
                         ),
                         child: Row(
                           children: [
@@ -207,13 +204,10 @@ class ScheduleModals {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final c = context.academyColors;
             final rooms = viewModel.rooms;
             final students = viewModel.students;
             final endTime = PeriodHelper.computeEndTime(
@@ -484,10 +478,10 @@ class ScheduleModals {
                       )
                     else
                       Material(
-                        color: const Color(0xFFF8F9FD),
+                        color: c.surfaceSubtle,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: Color(0xFFE3E6F0)),
+                          side: BorderSide(color: c.borderSubtle),
                         ),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxHeight: 210),
@@ -575,10 +569,6 @@ class ScheduleModals {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -706,13 +696,10 @@ class ScheduleModals {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final c = context.academyColors;
             return Padding(
               padding: EdgeInsets.only(
                 left: 20,
@@ -757,9 +744,9 @@ class ScheduleModals {
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF8F9FD),
+                          color: c.surfaceSubtle,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE3E6F0)),
+                          border: Border.all(color: c.borderSubtle),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

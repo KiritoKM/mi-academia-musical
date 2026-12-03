@@ -1,7 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/models.dart';
 import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
+import '../../core/widgets/academy_card.dart';
+import '../../core/widgets/empty_state_view.dart';
 import '../../view_models/app_view_model.dart';
 import '../students/student_detail_screen.dart';
 import 'schedule_modals.dart';
@@ -16,7 +19,18 @@ class ScheduleScreen extends StatefulWidget {
 }
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
-  int? _selectedDayFilter; // null = Todos los días
+  int? _selectedDayFilter; // null = Toda la semana
+  int _selectedMode = 0; // 0 = Horarios, 1 = Bitácora
+
+  static const Map<int, String> _shortDayLetters = {
+    1: 'L',
+    2: 'M',
+    3: 'M',
+    4: 'J',
+    5: 'V',
+    6: 'S',
+    7: 'D',
+  };
 
   Future<void> _showAddScheduleModal() async {
     await ScheduleModals.showClassScheduleFormModal(
@@ -28,30 +42,44 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.academyColors;
+    final cs = Theme.of(context).colorScheme;
+    final todayWeekday = DateTime.now().weekday;
     final daysToShow =
         _selectedDayFilter != null
             ? [_selectedDayFilter!]
             : [1, 2, 3, 4, 5, 6, 7];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
-        // Selector de días + Botón Salones + Botón Agendar
+        // Selector Horarios | Bitácora + Salones + Agendar
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           runSpacing: 8,
           children: [
-            const Text(
-              'Agenda Semanal de Clases',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 0, label: Text('Horarios')),
+                ButtonSegment(value: 1, label: Text('Bitácora')),
+              ],
+              selected: {_selectedMode},
+              onSelectionChanged: (v) {
+                HapticFeedback.selectionClick();
+                setState(() => _selectedMode = v.first);
+              },
             ),
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   icon: const Icon(Icons.meeting_room_outlined, size: 17),
                   label: const Text('Salones'),
                   onPressed:
@@ -61,7 +89,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       ),
                 ),
                 FilledButton.tonalIcon(
-                  icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.add_alarm_rounded, size: 17),
                   label: const Text('Agendar Horario'),
                   onPressed: _showAddScheduleModal,
                 ),
@@ -69,65 +100,44 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
-        // Filtro por día
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: const Text('Toda la semana'),
-                selected: _selectedDayFilter == null,
-                onSelected: (_) {
-                  setState(() {
-                    _selectedDayFilter = null;
-                  });
-                },
-              ),
-              const SizedBox(width: 6),
-              ...ScheduleSlot.dayNames.entries.map((entry) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(entry.value),
-                    selected: _selectedDayFilter == entry.key,
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedDayFilter =
-                            _selectedDayFilter == entry.key ? null : entry.key;
-                      });
-                    },
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        // Filtro por profesor
-        if (widget.viewModel.teachers.length > 1)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+        if (_selectedMode == 1) ...[
+          _buildSessionLogSection(context),
+        ] else ...[
+          // Cinta semanal interactiva (Todos + L M M J V S D)
+          AcademyCard(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             child: Row(
               children: [
-                FilterChip(
-                  label: const Text('Todos los profes'),
-                  selected: widget.viewModel.teacherFilterId == null,
-                  onSelected: (_) => widget.viewModel.setTeacherFilter(null),
+                _DayPill(
+                  label: 'Todo',
+                  isSelected: _selectedDayFilter == null,
+                  hasClasses: widget.viewModel.classSchedules.isNotEmpty,
+                  isToday: false,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selectedDayFilter = null);
+                  },
                 ),
-                const SizedBox(width: 6),
-                ...widget.viewModel.teachers.map((t) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      label: Text(t.name),
-                      selected: widget.viewModel.teacherFilterId == t.id,
-                      onSelected:
-                          (v) => widget.viewModel.setTeacherFilter(
-                            v ? t.id : null,
-                          ),
+                const SizedBox(width: 4),
+                ..._shortDayLetters.entries.map((entry) {
+                  final day = entry.key;
+                  final hasClasses =
+                      widget.viewModel.classSchedulesForDay(day).isNotEmpty;
+                  return Expanded(
+                    child: _DayPill(
+                      label: entry.value,
+                      isSelected: _selectedDayFilter == day,
+                      hasClasses: hasClasses,
+                      isToday: day == todayWeekday,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _selectedDayFilter =
+                              _selectedDayFilter == day ? null : day;
+                        });
+                      },
                     ),
                   );
                 }),
@@ -135,242 +145,278 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             ),
           ),
 
-        const SizedBox(height: 12),
-
-        if (widget.viewModel.classSchedules.isEmpty &&
-            _selectedDayFilter == null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          if (widget.viewModel.teachers.length > 1) ...[
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
                 children: [
-                  const Text(
-                    'Aún no tienes horarios semanales agendados',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14.5,
-                    ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Todos los profes'),
+                    selected: widget.viewModel.teacherFilterId == null,
+                    onSelected: (_) => widget.viewModel.setTeacherFilter(null),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Pulsa "Agendar Horario" para crear bloques de clase (individuales o grupales) y asignar uno o varios estudiantes.',
-                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                  ),
+                  const SizedBox(width: 6),
+                  ...widget.viewModel.teachers.map((t) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FilterChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(t.name),
+                        selected: widget.viewModel.teacherFilterId == t.id,
+                        onSelected:
+                            (v) => widget.viewModel.setTeacherFilter(
+                              v ? t.id : null,
+                            ),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),
-          ),
+          ],
+          const SizedBox(height: 14),
 
-        // Bloques de horarios por día (soporta grupos e individuales)
-        ...daysToShow.map((day) {
-          final daySchedules = widget.viewModel.classSchedulesForDay(day);
-          if (daySchedules.isEmpty && _selectedDayFilter == null) {
-            return const SizedBox.shrink();
-          }
+          if (widget.viewModel.classSchedules.isEmpty &&
+              _selectedDayFilter == null)
+            EmptyStateView(
+              icon: Icons.calendar_month_rounded,
+              title: 'Sin horarios semanales todavía',
+              subtitle:
+                  'Crea bloques individuales o grupales (ej. Lunes 17:00) y asigna uno o varios alumnos.',
+              actionLabel: 'Agendar Horario',
+              onAction: _showAddScheduleModal,
+            ),
 
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+          ...daysToShow.map((day) {
+            final daySchedules = widget.viewModel.classSchedulesForDay(day);
+            if (daySchedules.isEmpty && _selectedDayFilter == null) {
+              return const SizedBox.shrink();
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8, top: 4),
+                  child: Row(
                     children: [
-                      const Icon(
-                        Icons.calendar_today_rounded,
-                        size: 17,
-                        color: AppTheme.primaryColor,
+                      Text(
+                        ScheduleSlot.dayNames[day] ?? 'Día',
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          ScheduleSlot.dayNames[day] ?? 'Día',
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primaryColor,
+                      if (day == todayWeekday) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.goldContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Hoy',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: c.gold,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
+                      const Spacer(),
                       Text(
-                        '${daySchedules.length} ${daySchedules.length == 1 ? "bloque" : "bloques"}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey.shade600,
-                        ),
+                        '${daySchedules.length} ${daySchedules.length == 1 ? "clase" : "clases"}',
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
                       ),
                     ],
                   ),
-                  const Divider(height: 18),
-                  if (daySchedules.isEmpty)
-                    Text(
+                ),
+                if (daySchedules.isEmpty)
+                  AcademyCard(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
                       'Sin clases agendadas este día.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.grey.shade600,
-                      ),
-                    )
-                  else
-                    ...daySchedules.map((sched) {
-                      final enrolled = sched.enrollments;
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8F9FD),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE6E9F4)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE8EAF6),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    sched.timeRangeLabel,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
+                      style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    ),
+                  )
+                else
+                  ...daySchedules.map((sched) {
+                    final enrolled = sched.enrollments;
+                    return AcademyCard(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cs.primaryContainer,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  sched.timeRangeLabel,
+                                  style: AppTheme.tabular(
+                                    TextStyle(
+                                      fontWeight: FontWeight.w700,
                                       fontSize: 12,
-                                      color: AppTheme.primaryColor,
+                                      color: cs.primary,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        sched.displayTitle,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.8,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      sched.displayTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14.5,
                                       ),
-                                      Text(
-                                        '${sched.roomName} • ${sched.teacherName ?? "Profe"}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade700,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      '${sched.roomName} • ${sched.teacherName ?? "Profe"}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: 'Opciones del horario',
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  Icons.more_vert_rounded,
+                                  size: 20,
+                                  color: c.textSecondary,
+                                ),
+                                onSelected: (action) {
+                                  if (action == 'edit') {
+                                    ScheduleModals.showClassScheduleFormModal(
+                                      context,
+                                      viewModel: widget.viewModel,
+                                      existing: sched,
+                                    );
+                                  } else if (action == 'students') {
+                                    ScheduleModals.showManageEnrollmentsModal(
+                                      context,
+                                      viewModel: widget.viewModel,
+                                      schedule: sched,
+                                    );
+                                  } else if (action == 'delete') {
+                                    widget.viewModel.deleteClassSchedule(
+                                      sched.id,
+                                    );
+                                  }
+                                },
+                                itemBuilder:
+                                    (_) => const [
+                                      PopupMenuItem(
+                                        value: 'students',
+                                        child: Text('Gestionar alumnos'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'edit',
+                                        child: Text('Editar horario'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Eliminar'),
                                       ),
                                     ],
-                                  ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Editar horario',
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 18,
-                                  ),
-                                  onPressed:
-                                      () => ScheduleModals
-                                          .showClassScheduleFormModal(
-                                            context,
-                                            viewModel: widget.viewModel,
-                                            existing: sched,
-                                          ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Eliminar horario',
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 18,
-                                  ),
-                                  onPressed:
-                                      () => widget.viewModel
-                                          .deleteClassSchedule(sched.id),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            if (enrolled.isEmpty)
-                              Text(
-                                'Sin estudiantes asignados todavía.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade600,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              )
-                            else
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children:
-                                    enrolled.map((e) {
-                                      return ActionChip(
-                                        visualDensity: VisualDensity.compact,
-                                        avatar: const Icon(
-                                          Icons.person_outline_rounded,
-                                          size: 15,
-                                        ),
-                                        label: Text(
-                                          '${e.studentName ?? "Alumno"}${e.classesTaken != null && e.totalClasses != null ? " (${e.classesTaken}/${e.totalClasses})" : ""}',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          final st = widget.viewModel
-                                              .findStudentById(e.studentId);
-                                          if (st == null) return;
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder:
-                                                  (_) => StudentDetailScreen(
-                                                    studentId: st.id,
-                                                    viewModel: widget.viewModel,
-                                                  ),
-                                            ),
-                                          );
-                                        },
-                                      );
-                                    }).toList(),
                               ),
-                            const SizedBox(height: 8),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (enrolled.isEmpty)
+                            Text(
+                              'Sin alumnos asignados todavía.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: c.textSecondary,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            )
+                          else
                             Wrap(
-                              spacing: 8,
+                              spacing: 6,
                               runSpacing: 6,
-                              children: [
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.group_add_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    'Alumnos (${enrolled.length})',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  onPressed:
-                                      () => ScheduleModals
-                                          .showManageEnrollmentsModal(
-                                            context,
-                                            viewModel: widget.viewModel,
-                                            schedule: sched,
+                              children:
+                                  enrolled.map((e) {
+                                    return ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: const Icon(
+                                        Icons.person_outline_rounded,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        '${e.studentName ?? "Alumno"}${e.classesTaken != null && e.totalClasses != null ? " (${e.classesTaken}/${e.totalClasses})" : ""}',
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                      onPressed: () {
+                                        final st = widget.viewModel
+                                            .findStudentById(e.studentId);
+                                        if (st == null) return;
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder:
+                                                (_) => StudentDetailScreen(
+                                                  studentId: st.id,
+                                                  viewModel: widget.viewModel,
+                                                ),
                                           ),
+                                        );
+                                      },
+                                    );
+                                  }).toList(),
+                            ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
                                 ),
-                                if (enrolled.isNotEmpty)
-                                  FilledButton.tonalIcon(
+                                icon: const Icon(
+                                  Icons.group_add_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  'Alumnos (${enrolled.length})',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                onPressed:
+                                    () => ScheduleModals
+                                        .showManageEnrollmentsModal(
+                                          context,
+                                          viewModel: widget.viewModel,
+                                          schedule: sched,
+                                        ),
+                              ),
+                              if (enrolled.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
                                     style: FilledButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
                                     ),
@@ -382,6 +428,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                       enrolled.length == 1
                                           ? '+ Asistencia'
                                           : 'Lista grupal (${enrolled.length})',
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                     onPressed: () {
@@ -406,76 +453,154 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                       }
                                     },
                                   ),
+                                ),
                               ],
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
-              ),
-            ),
-          );
-        }),
-
-        const SizedBox(height: 12),
-
-        // Historial reciente de sesiones / bitácora general
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Últimas Clases Registradas y Bitácora',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 10),
-                if (widget.viewModel.recentSessions.isEmpty)
-                  Text(
-                    'Aún no se han registrado clases.',
-                    style: TextStyle(color: Colors.grey.shade600),
-                  )
-                else
-                  ...widget.viewModel.recentSessions.take(10).map((session) {
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor:
-                            session.countsAsTaken
-                                ? const Color(0xFFE8EAF6)
-                                : const Color(0xFFFFF3E0),
-                        child: Icon(
-                          session.countsAsTaken
-                              ? Icons.music_note_rounded
-                              : Icons.event_busy_rounded,
-                          color:
-                              session.countsAsTaken
-                                  ? AppTheme.primaryColor
-                                  : AppTheme.warningColor,
-                          size: 18,
-                        ),
-                      ),
-                      title: Text(
-                        '${session.studentName ?? "Alumno"} (${session.instrument ?? ""})',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${session.sessionDate} • ${session.status.label}'
-                        '${session.topicNotes.isNotEmpty ? "\n🎵 ${session.topicNotes}" : ""}',
-                        style: const TextStyle(fontSize: 12),
+                            ],
+                          ),
+                        ],
                       ),
                     );
                   }),
+                const SizedBox(height: 6),
               ],
-            ),
-          ),
-        ),
+            );
+          }),
+        ],
       ],
+    );
+  }
+
+  Widget _buildSessionLogSection(BuildContext context) {
+    final c = context.academyColors;
+    final sessions = widget.viewModel.recentSessions;
+    if (sessions.isEmpty) {
+      return const EmptyStateView(
+        icon: Icons.history_edu_rounded,
+        title: 'Bitácora vacía',
+        subtitle: 'Aquí aparecerán las clases y tareas que vayas registrando.',
+      );
+    }
+
+    return Column(
+      children:
+          sessions.take(20).map((session) {
+            final taken = session.countsAsTaken;
+            return AcademyCard(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor:
+                        taken ? c.academiaContainer : c.warningContainer,
+                    child: Icon(
+                      taken
+                          ? Icons.music_note_rounded
+                          : Icons.event_busy_rounded,
+                      color: taken ? c.academia : c.warning,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${session.studentName ?? "Alumno"} (${session.instrument ?? ""})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        Text(
+                          '${session.sessionDate} • ${session.status.label}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                        if (session.topicNotes.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              session.topicNotes,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }).toList(),
+    );
+  }
+}
+
+class _DayPill extends StatelessWidget {
+  const _DayPill({
+    required this.label,
+    required this.isSelected,
+    required this.hasClasses,
+    required this.isToday,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final bool hasClasses;
+  final bool isToday;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.academyColors;
+    final cs = Theme.of(context).colorScheme;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        decoration: BoxDecoration(
+          color: isSelected ? cs.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border:
+              isToday && !isSelected
+                  ? Border.all(color: c.gold, width: 1.5)
+                  : null,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isSelected ? cs.onPrimary : c.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    hasClasses
+                        ? (isSelected ? cs.onPrimary : cs.primary)
+                        : Colors.transparent,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,7 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/models.dart';
 import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
+import '../../core/widgets/academy_card.dart';
+import '../../core/widgets/class_beat_bar.dart';
+import '../../core/widgets/empty_state_view.dart';
+import '../../core/widgets/status_pill.dart';
 import '../../view_models/app_view_model.dart';
 
 class StudentDetailScreen extends StatefulWidget {
@@ -24,6 +29,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   List<ScheduleSlot> _slots = const [];
   List<BillingCycle> _cycles = const [];
   bool _loadingDetails = true;
+  int _selectedSection = 0; // 0: Bitácora, 1: Pagos, 2: Horario y Notas
 
   @override
   void initState() {
@@ -64,14 +70,6 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     });
   }
 
-  Future<void> _showAddSlotDialog(Student student) async {
-    await ActionModals.showAddScheduleModal(
-      context,
-      viewModel: widget.viewModel,
-      preselectedStudent: student,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final student = widget.viewModel.findStudentById(widget.studentId);
@@ -82,9 +80,13 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       );
     }
 
+    final c = context.academyColors;
+    final cs = Theme.of(context).colorScheme;
     final cycle = student.activeCycle;
-    final statusColor = AppTheme.paymentStatusColor(student.paymentStatus);
-    final statusBg = AppTheme.paymentStatusBackground(student.paymentStatus);
+    final statusColor = AppTheme.statusColorOf(context, student.paymentStatus);
+    final statusBg = AppTheme.statusContainerOf(context, student.paymentStatus);
+    final modalityColor = AppTheme.modalityColorOf(context, student.modality);
+    final modalityBg = AppTheme.modalityContainerOf(context, student.modality);
 
     return Scaffold(
       appBar: AppBar(
@@ -119,7 +121,8 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         ),
                         FilledButton(
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.dangerColor,
+                            backgroundColor: c.danger,
+                            foregroundColor: Colors.white,
                           ),
                           onPressed: () => Navigator.of(ctx).pop(true),
                           child: const Text('Eliminar'),
@@ -141,187 +144,215 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           _loadingDetails
               ? const Center(child: CircularProgressIndicator())
               : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 children: [
-                  // 1. Ficha Principal y Ciclo Activo
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 24,
-                                backgroundColor: AppTheme.modalityBackground(
-                                  student.modality,
-                                ),
-                                child: Icon(
-                                  AppTheme.instrumentIcon(student.instrument),
-                                  color: AppTheme.modalityColor(
-                                    student.modality,
-                                  ),
-                                  size: 26,
-                                ),
+                  // 1. Ficha Principal Unificada
+                  AcademyCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: modalityBg,
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${student.instrumentsSummary} • ${student.modality.fullLabel}',
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    if (student.isScholarship)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
+                              child: Icon(
+                                AppTheme.instrumentIcon(student.instrument),
+                                color: modalityColor,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
                                         child: Text(
-                                          '🎓 ${student.scholarshipBadgeLabel}${student.scholarshipReason.isNotEmpty ? " (${student.scholarshipReason})" : ""}',
+                                          student.instrumentsSummary,
                                           style: const TextStyle(
-                                            fontSize: 12.5,
+                                            fontSize: 15.5,
                                             fontWeight: FontWeight.w700,
-                                            color: Color(0xFF4527A0),
                                           ),
                                         ),
                                       ),
-                                    const SizedBox(height: 2),
+                                      StatusPill(
+                                        label: student.modality.label,
+                                        foregroundColor: modalityColor,
+                                        backgroundColor: modalityBg,
+                                        fontSize: 11,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Profe: ${student.teacherName ?? "Profe Titular"}',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: c.textSecondary,
+                                    ),
+                                  ),
+                                  if (student.phone.isNotEmpty)
                                     Text(
-                                      'Profesor: ${student.teacherName ?? "Profe Titular"}',
+                                      'Celular: ${student.phone}',
                                       style: TextStyle(
-                                        fontSize: 13.5,
-                                        color: Colors.grey.shade700,
+                                        fontSize: 12.5,
+                                        color: c.textSecondary,
                                       ),
                                     ),
-                                    if (student.phone.isNotEmpty)
-                                      Text(
-                                        'Celular: ${student.phone}',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: Colors.grey.shade600,
+                                  if (student.guardianName.isNotEmpty)
+                                    Text(
+                                      'Acudiente: ${student.guardianName} (${student.guardianPhone})',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                  if (student.isScholarship) ...[
+                                    const SizedBox(height: 6),
+                                    StatusPill(
+                                      icon: Icons.school_rounded,
+                                      label:
+                                          '${student.scholarshipBadgeLabel}${student.scholarshipReason.isNotEmpty ? " (${student.scholarshipReason})" : ""}',
+                                      foregroundColor: c.gold,
+                                      backgroundColor: c.goldContainer,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (cycle != null) ...[
+                          const SizedBox(height: 14),
+                          const Divider(height: 1),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  cycle.title,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              StatusPill(
+                                label: student.paymentStatus.label,
+                                foregroundColor: statusColor,
+                                backgroundColor: statusBg,
+                                icon: AppTheme.paymentStatusIcon(
+                                  student.paymentStatus,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: ClassBeatBar(
+                                  classesTaken: cycle.classesTaken,
+                                  totalClasses: cycle.totalClasses,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                flex: 2,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      cycle.balanceDue > 0
+                                          ? 'Falta por pagar'
+                                          : 'Ciclo pagado',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                    Text(
+                                      cycle.balanceDue > 0
+                                          ? CopFormatter.format(
+                                            cycle.balanceDue,
+                                          )
+                                          : CopFormatter.format(
+                                            cycle.totalPrice,
+                                          ),
+                                      style: AppTheme.tabular(
+                                        TextStyle(
+                                          fontSize: 16.5,
+                                          fontWeight: FontWeight.w800,
+                                          color:
+                                              cycle.balanceDue > 0
+                                                  ? c.danger
+                                                  : c.success,
                                         ),
                                       ),
-                                    if (student.guardianName.isNotEmpty)
-                                      Text(
-                                        'Acudiente: ${student.guardianName} (${student.guardianPhone})',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: Colors.grey.shade600,
+                                    ),
+                                    Text(
+                                      'Abonado: ${CopFormatter.format(cycle.amountPaid)}',
+                                      style: AppTheme.tabular(
+                                        TextStyle(
+                                          fontSize: 11.5,
+                                          color: c.textSecondary,
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                               ),
                             ],
                           ),
-                          const Divider(height: 24),
-                          if (cycle != null) ...[
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    cycle.title,
-                                    style: const TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: statusBg,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    student.paymentStatus.label,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: statusColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _MetricTile(
-                                    label: 'Clases Vistas',
-                                    value:
-                                        '${cycle.classesTaken} de ${cycle.totalClasses}',
-                                    subtitle:
-                                        'Le faltan ${cycle.classesRemaining} clases',
-                                    color: AppTheme.primaryColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _MetricTile(
-                                    label: 'Falta por Pagar',
-                                    value: CopFormatter.format(
-                                      cycle.balanceDue,
-                                    ),
-                                    subtitle:
-                                        'Abonado: ${CopFormatter.format(cycle.amountPaid)} de ${CopFormatter.format(cycle.totalPrice)}',
-                                    color:
-                                        cycle.balanceDue > 0
-                                            ? AppTheme.dangerColor
-                                            : AppTheme.successColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                          ],
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              FilledButton.icon(
-                                icon: const Icon(
-                                  Icons.check_circle_outline,
-                                  size: 18,
-                                ),
-                                label: const Text('Registrar Clase'),
-                                onPressed:
+                        ],
+                        const SizedBox(height: 14),
+                        const Divider(height: 1),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _DetailActionButton(
+                                icon: Icons.check_circle_outline_rounded,
+                                label: 'Clase',
+                                color: cs.primary,
+                                onTap:
                                     () => ActionModals.showRecordClassModal(
                                       context,
                                       viewModel: widget.viewModel,
                                       student: student,
                                     ),
                               ),
-                              FilledButton.tonalIcon(
-                                icon: const Icon(
-                                  Icons.payments_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('Registrar Abono / Pago'),
-                                onPressed:
+                            ),
+                            Expanded(
+                              child: _DetailActionButton(
+                                icon: Icons.payments_outlined,
+                                label: 'Abono',
+                                color: c.success,
+                                onTap:
                                     () => ActionModals.showRecordPaymentModal(
                                       context,
                                       viewModel: widget.viewModel,
                                       student: student,
                                     ),
                               ),
-                              OutlinedButton.icon(
-                                icon: const Icon(
-                                  Icons.chat_rounded,
-                                  size: 18,
-                                  color: AppTheme.whatsappColor,
-                                ),
-                                label: const Text('WhatsApp'),
-                                onPressed:
+                            ),
+                            Expanded(
+                              child: _DetailActionButton(
+                                icon: Icons.chat_rounded,
+                                label: 'WhatsApp',
+                                color: c.whatsapp,
+                                onTap:
                                     () => ActionModals.showWhatsAppModal(
                                       context,
                                       viewModel: widget.viewModel,
@@ -332,387 +363,379 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                                               : null,
                                     ),
                               ),
-                              OutlinedButton.icon(
-                                icon: const Icon(
-                                  Icons.autorenew_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text(
-                                  'Renovar Mes / Clase Suelta',
-                                ),
-                                onPressed:
+                            ),
+                            Expanded(
+                              child: _DetailActionButton(
+                                icon: Icons.autorenew_rounded,
+                                label: 'Renovar',
+                                color: c.gold,
+                                onTap:
                                     () => ActionModals.showNewCycleModal(
                                       context,
                                       viewModel: widget.viewModel,
                                       student: student,
                                     ),
                               ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // 2. Bitácora General y Horario Semanal
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Repertorio y Notas Pedagógicas',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
                             ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            student.generalNotes.trim().isNotEmpty
-                                ? student.generalNotes
-                                : 'Sin notas generales registradas. Puedes agregarlas editando el estudiante.',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: Colors.grey.shade800,
-                            ),
-                          ),
-                          const Divider(height: 22),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Horario Semanal Asignado',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              TextButton.icon(
-                                icon: const Icon(Icons.add, size: 18),
-                                label: const Text('Agregar día'),
-                                onPressed: () => _showAddSlotDialog(student),
-                              ),
-                            ],
-                          ),
-                          if (_slots.isEmpty)
-                            Text(
-                              'Sin horario fijo semanal configurado.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.grey.shade600,
-                              ),
-                            )
-                          else
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children:
-                                  _slots.map((slot) {
-                                    return Chip(
-                                      avatar: const Icon(
-                                        Icons.access_time_rounded,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        '${slot.dayLabel} ${slot.startTime} (${slot.room})',
-                                        style: const TextStyle(fontSize: 12.5),
-                                      ),
-                                      onDeleted:
-                                          () => widget.viewModel
-                                              .deleteScheduleSlot(slot.id),
-                                    );
-                                  }).toList(),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // 3. Historial de Clases y Bitácora por Sesión
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Bitácora de Clases y Asistencia (${_sessions.length})',
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          if (_sessions.isEmpty)
-                            Text(
-                              'Aún no se han registrado clases para este estudiante.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.grey.shade600,
-                              ),
-                            )
-                          else
-                            ..._sessions.map((session) {
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8F9FD),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: const Color(0xFFE5E8F2),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            '${session.sessionDate} • ${session.status.label}',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 13.5,
-                                            ),
-                                          ),
-                                        ),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 7,
-                                                    vertical: 2,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    session.countsAsTaken
-                                                        ? const Color(
-                                                          0xFFE8EAF6,
-                                                        )
-                                                        : const Color(
-                                                          0xFFFFF3E0,
-                                                        ),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                              ),
-                                              child: Text(
-                                                session.countsAsTaken
-                                                    ? 'Descontó clase'
-                                                    : 'No descontó',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.delete_outline,
-                                                size: 18,
-                                              ),
-                                              onPressed:
-                                                  () => widget.viewModel
-                                                      .deleteClassSession(
-                                                        session.id,
-                                                        session.cycleId,
-                                                      ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    if (session.topicNotes.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
-                                        child: Text(
-                                          '🎵 Vimos: ${session.topicNotes}',
-                                          style: const TextStyle(fontSize: 13),
-                                        ),
-                                      ),
-                                    if (session.homework.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 2),
-                                        child: Text(
-                                          '📝 Tarea: ${session.homework}',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            color: Colors.grey.shade700,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              );
-                            }),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // 4. Historial de Abonos y Pagos
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Historial de Abonos y Pagos (${_payments.length})',
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          if (_payments.isEmpty)
-                            Text(
-                              'Aún no se han registrado pagos ni abonos.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.grey.shade600,
-                              ),
-                            )
-                          else
-                            ..._payments.map((payment) {
-                              return ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: const CircleAvatar(
-                                  backgroundColor: Color(0xFFE8F5E9),
-                                  child: Icon(
-                                    Icons.payments_rounded,
-                                    color: AppTheme.successColor,
-                                    size: 20,
-                                  ),
-                                ),
-                                title: Text(
-                                  '${CopFormatter.format(payment.amount)} • ${payment.method}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${payment.paymentDate}${payment.notes.isNotEmpty ? " • ${payment.notes}" : ""}',
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
-                                trailing: IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 18,
-                                  ),
-                                  onPressed:
-                                      () => widget.viewModel.deletePayment(
-                                        payment.id,
-                                        payment.cycleId,
-                                      ),
-                                ),
-                              );
-                            }),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  if (_cycles.length > 1) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Ciclos Anteriores y Meses Planeados',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            ..._cycles.where((c) => !c.isActive).map((old) {
-                              return ListTile(
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  '${old.title} (${old.status.label} • inicio ${old.startDate})',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  'Clases: ${old.classesTaken}/${old.totalClasses} • Pagado: ${CopFormatter.format(old.amountPaid)} de ${CopFormatter.format(old.totalPrice)}',
-                                ),
-                              );
-                            }),
                           ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 2. Navegación interna segmentada (evita scroll infinito)
+                  SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: 0,
+                        label: Text('Bitácora (${_sessions.length})'),
+                      ),
+                      ButtonSegment(
+                        value: 1,
+                        label: Text('Pagos (${_payments.length})'),
+                      ),
+                      const ButtonSegment(value: 2, label: Text('Horario')),
+                    ],
+                    selected: {_selectedSection},
+                    onSelectionChanged: (val) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _selectedSection = val.first);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  if (_selectedSection == 0) _buildSessionsSection(context),
+                  if (_selectedSection == 1) _buildPaymentsSection(context),
+                  if (_selectedSection == 2)
+                    _buildScheduleAndNotesSection(context, student),
                 ],
               ),
     );
   }
+
+  Widget _buildSessionsSection(BuildContext context) {
+    final c = context.academyColors;
+    if (_sessions.isEmpty) {
+      return const EmptyStateView(
+        icon: Icons.menu_book_rounded,
+        title: 'Sin clases registradas',
+        subtitle:
+            'Usa el botón "Clase" arriba para registrar asistencia y lo visto hoy.',
+      );
+    }
+
+    return Column(
+      children:
+          _sessions.map((session) {
+            return AcademyCard(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${session.sessionDate} • ${session.status.label}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
+                      StatusPill(
+                        label:
+                            session.countsAsTaken
+                                ? 'Descontó'
+                                : 'No descontó',
+                        foregroundColor:
+                            session.countsAsTaken ? c.academia : c.warning,
+                        backgroundColor:
+                            session.countsAsTaken
+                                ? c.academiaContainer
+                                : c.warningContainer,
+                        fontSize: 10.5,
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed:
+                            () => widget.viewModel.deleteClassSession(
+                              session.id,
+                              session.cycleId,
+                            ),
+                      ),
+                    ],
+                  ),
+                  if (session.topicNotes.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Tema: ${session.topicNotes}',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  if (session.homework.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Tarea: ${session.homework}',
+                        style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }).toList(),
+    );
+  }
+
+  Widget _buildPaymentsSection(BuildContext context) {
+    final c = context.academyColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_payments.isEmpty)
+          const EmptyStateView(
+            icon: Icons.payments_outlined,
+            title: 'Sin pagos registrados',
+            subtitle:
+                'Registra el primer abono o pago completo desde el botón "Abono".',
+          )
+        else
+          ..._payments.map((payment) {
+            return AcademyCard(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: c.successContainer,
+                    child: Icon(
+                      Icons.payments_rounded,
+                      color: c.success,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${CopFormatter.format(payment.amount)} • ${payment.method}',
+                          style: AppTheme.tabular(
+                            const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${payment.paymentDate}${payment.notes.isNotEmpty ? " • ${payment.notes}" : ""}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    onPressed:
+                        () => widget.viewModel.deletePayment(
+                          payment.id,
+                          payment.cycleId,
+                        ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        if (_cycles.length > 1) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Ciclos anteriores y planeados',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          ..._cycles.where((cy) => !cy.isActive).map((old) {
+            return AcademyCard(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${old.title} (${old.status.label})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        Text(
+                          'Inicio ${old.startDate} • Clases: ${old.classesTaken}/${old.totalClasses}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    CopFormatter.format(old.amountPaid),
+                    style: AppTheme.tabular(
+                      TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildScheduleAndNotesSection(BuildContext context, Student student) {
+    final c = context.academyColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AcademyCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Horario Semanal Asignado',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Agregar día'),
+                    onPressed:
+                        () => ActionModals.showAddScheduleModal(
+                          context,
+                          viewModel: widget.viewModel,
+                          preselectedStudent: student,
+                        ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (_slots.isEmpty)
+                Text(
+                  'Sin horario fijo semanal configurado.',
+                  style: TextStyle(fontSize: 13, color: c.textSecondary),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children:
+                      _slots.map((slot) {
+                        return Chip(
+                          avatar: const Icon(
+                            Icons.access_time_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            '${slot.dayLabel} ${slot.startTime} (${slot.room})',
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          onDeleted:
+                              () => widget.viewModel.deleteScheduleSlot(
+                                slot.id,
+                              ),
+                        );
+                      }).toList(),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        AcademyCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Repertorio y Notas Pedagógicas',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                student.generalNotes.trim().isNotEmpty
+                    ? student.generalNotes
+                    : 'Sin notas registradas. Edita el estudiante para agregar repertorio, nivel u objetivos.',
+                style: TextStyle(fontSize: 13, color: c.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({
+class _DetailActionButton extends StatelessWidget {
+  const _DetailActionButton({
+    required this.icon,
     required this.label,
-    required this.value,
-    required this.subtitle,
     required this.color,
+    required this.onTap,
   });
 
+  final IconData icon;
   final String label;
-  final String value;
-  final String subtitle;
   final Color color;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FD),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE4E7F2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: color,
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle,
-            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

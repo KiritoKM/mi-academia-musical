@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'data/repositories/music_academy_repository.dart';
 import 'data/services/database_service.dart';
 import 'ui/core/app_theme.dart';
@@ -9,6 +11,7 @@ import 'ui/features/dashboard/dashboard_screen.dart';
 import 'ui/features/finance/finance_screen.dart';
 import 'ui/features/onboarding/guided_tutorial_banner.dart';
 import 'ui/features/onboarding/welcome_setup_screen.dart';
+import 'ui/features/schedule/schedule_modals.dart';
 import 'ui/features/schedule/schedule_screen.dart';
 import 'ui/features/students/students_screen.dart';
 import 'ui/features/teachers/teachers_screen.dart';
@@ -39,14 +42,21 @@ class MusicAcademyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Mi Academia Musical',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: MainShellScreen(
-        viewModel: viewModel,
-        updateViewModel: updateViewModel,
-      ),
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Mi Academia Musical',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: AppTheme.parseThemeMode(viewModel.settings.themeMode),
+          home: MainShellScreen(
+            viewModel: viewModel,
+            updateViewModel: updateViewModel,
+          ),
+        );
+      },
     );
   }
 }
@@ -67,6 +77,7 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   int _selectedIndex = 0;
+  bool _isFabExtended = true;
   late final UpdateViewModel _updateViewModel;
   late final bool _ownsUpdateViewModel;
 
@@ -90,12 +101,59 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   void _setTab(int index) {
     FocusScope.of(context).unfocus();
+    HapticFeedback.selectionClick();
     setState(() {
       _selectedIndex = index;
+      _isFabExtended = true;
       if (widget.viewModel.isInGuidedTutorial) {
         widget.viewModel.setTutorialStep(index, notify: false);
       }
     });
+  }
+
+  Widget _buildContextualFab(BuildContext context) {
+    final (IconData icon, String label, VoidCallback onPressed) =
+        switch (_selectedIndex) {
+          2 => (
+            Icons.add_alarm_rounded,
+            'Horario',
+            () => ScheduleModals.showClassScheduleFormModal(
+              context,
+              viewModel: widget.viewModel,
+            ),
+          ),
+          3 => (
+            Icons.person_add_alt_1_rounded,
+            'Profe',
+            () => TeachersScreen.showTeacherFormModal(
+              context,
+              viewModel: widget.viewModel,
+            ),
+          ),
+          4 => (
+            Icons.add_card_rounded,
+            'Gasto',
+            () => FinanceScreen.showAddExpenseModal(
+              context,
+              viewModel: widget.viewModel,
+            ),
+          ),
+          _ => (
+            Icons.person_add_alt_1_rounded,
+            'Nuevo Estudiante',
+            () => ActionModals.showStudentFormModal(
+              context,
+              viewModel: widget.viewModel,
+            ),
+          ),
+        };
+
+    return FloatingActionButton.extended(
+      isExtended: _isFabExtended,
+      onPressed: onPressed,
+      icon: Icon(icon),
+      label: Text(label),
+    );
   }
 
   @override
@@ -113,53 +171,94 @@ class _MainShellScreenState extends State<MainShellScreen> {
           return WelcomeSetupScreen(viewModel: widget.viewModel);
         }
 
+        final c = context.academyColors;
         final titles = [
           widget.viewModel.settings.academyName,
-          'Estudiantes y Pagos (${widget.viewModel.filteredStudents.length})',
+          'Estudiantes (${widget.viewModel.filteredStudents.length})',
           'Agenda y Bitácora',
           'Profesores (${widget.viewModel.teachers.length})',
-          'Finanzas y Ajustes (COP)',
+          'Finanzas (COP)',
         ];
 
-        Widget activePage;
-        switch (_selectedIndex) {
-          case 0:
-            activePage = DashboardScreen(
-              viewModel: widget.viewModel,
-              onNavigateToTab: _setTab,
-            );
-            break;
-          case 1:
-            activePage = StudentsScreen(viewModel: widget.viewModel);
-            break;
-          case 2:
-            activePage = ScheduleScreen(viewModel: widget.viewModel);
-            break;
-          case 3:
-            activePage = TeachersScreen(viewModel: widget.viewModel);
-            break;
-          case 4:
-          default:
-            activePage = FinanceScreen(
-              viewModel: widget.viewModel,
-              updateViewModel: _updateViewModel,
-            );
-            break;
-        }
+        final Widget activePage = switch (_selectedIndex) {
+          0 => DashboardScreen(
+            key: const ValueKey('tab_0'),
+            viewModel: widget.viewModel,
+            onNavigateToTab: _setTab,
+          ),
+          1 => StudentsScreen(
+            key: const ValueKey('tab_1'),
+            viewModel: widget.viewModel,
+          ),
+          2 => ScheduleScreen(
+            key: const ValueKey('tab_2'),
+            viewModel: widget.viewModel,
+          ),
+          3 => TeachersScreen(
+            key: const ValueKey('tab_3'),
+            viewModel: widget.viewModel,
+          ),
+          _ => FinanceScreen(
+            key: const ValueKey('tab_4'),
+            viewModel: widget.viewModel,
+            updateViewModel: _updateViewModel,
+          ),
+        };
 
-        return Scaffold(
+        final disableAnimations = MediaQuery.of(context).disableAnimations;
+
+        final contentColumn = Column(
+          children: [
+            if (widget.viewModel.isInGuidedTutorial)
+              GuidedTutorialBanner(
+                viewModel: widget.viewModel,
+                onSelectTab: _setTab,
+              ),
+            UpdateBanner(updateViewModel: _updateViewModel),
+            Expanded(
+              child: NotificationListener<UserScrollNotification>(
+                onNotification: (notification) {
+                  if (notification.metrics.axis == Axis.vertical) {
+                    if (notification.direction == ScrollDirection.reverse &&
+                        _isFabExtended) {
+                      setState(() => _isFabExtended = false);
+                    } else if (notification.direction ==
+                            ScrollDirection.forward &&
+                        !_isFabExtended) {
+                      setState(() => _isFabExtended = true);
+                    }
+                  }
+                  return false;
+                },
+                child: AnimatedSwitcher(
+                  duration:
+                      disableAnimations
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                  child: RepaintBoundary(
+                    key: ValueKey('tab_$_selectedIndex'),
+                    child: activePage,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 600;
+            return Scaffold(
           appBar: AppBar(
-            titleSpacing: 12,
+            titleSpacing: 16,
             title: Row(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.25),
-                    ),
+                    border: Border.all(color: c.borderSubtle),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
@@ -167,10 +266,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       'assets/images/app_icon.png',
                       fit: BoxFit.cover,
                       errorBuilder:
-                          (_, _, _) => const Icon(
+                          (_, _, _) => Icon(
                             Icons.music_note_rounded,
                             size: 18,
-                            color: Colors.white,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
                     ),
                   ),
@@ -179,10 +278,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 Expanded(
                   child: Text(
                     titles[_selectedIndex],
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 17.5,
-                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -190,7 +285,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Personalizar Academia y Cuentas de Pago',
+                tooltip: 'Personalizar Academia y Tema',
                 icon: const Icon(Icons.tune_rounded),
                 onPressed:
                     () => ActionModals.showAcademySettingsModal(
@@ -200,62 +295,93 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
             ],
           ),
-          body: Column(
-            children: [
-              if (widget.viewModel.isInGuidedTutorial)
-                GuidedTutorialBanner(
-                  viewModel: widget.viewModel,
-                  onSelectTab: _setTab,
-                ),
-              UpdateBanner(updateViewModel: _updateViewModel),
-              Expanded(
-                child: RepaintBoundary(child: activePage),
-              ),
-            ],
-          ),
-          floatingActionButton:
-              (_selectedIndex == 0 || _selectedIndex == 1)
-                  ? FloatingActionButton.extended(
-                    onPressed:
-                        () => ActionModals.showStudentFormModal(
-                          context,
-                          viewModel: widget.viewModel,
-                        ),
-                    icon: const Icon(Icons.person_add_alt_1_rounded),
-                    label: const Text('Nuevo Estudiante'),
+          body:
+              isWide
+                  ? Row(
+                    children: [
+                      NavigationRail(
+                        selectedIndex: _selectedIndex,
+                        onDestinationSelected: _setTab,
+                        labelType: NavigationRailLabelType.all,
+                        destinations: const [
+                          NavigationRailDestination(
+                            icon: Icon(Icons.dashboard_outlined),
+                            selectedIcon: Icon(Icons.dashboard_rounded),
+                            label: Text('Inicio'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Icon(Icons.people_outline_rounded),
+                            selectedIcon: Icon(Icons.people_rounded),
+                            label: Text('Alumnos'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Icon(Icons.calendar_month_outlined),
+                            selectedIcon: Icon(Icons.calendar_month_rounded),
+                            label: Text('Agenda'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Icon(Icons.school_outlined),
+                            selectedIcon: Icon(Icons.school_rounded),
+                            label: Text('Profes'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Icon(Icons.account_balance_wallet_outlined),
+                            selectedIcon: Icon(
+                              Icons.account_balance_wallet_rounded,
+                            ),
+                            label: Text('Finanzas'),
+                          ),
+                        ],
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: contentColumn),
+                    ],
                   )
-                  : null,
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: _setTab,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                selectedIcon: Icon(Icons.dashboard_rounded),
-                label: 'Inicio',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.people_outline_rounded),
-                selectedIcon: Icon(Icons.people_rounded),
-                label: 'Alumnos',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.calendar_month_outlined),
-                selectedIcon: Icon(Icons.calendar_month_rounded),
-                label: 'Agenda',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.school_outlined),
-                selectedIcon: Icon(Icons.school_rounded),
-                label: 'Profes',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.account_balance_wallet_outlined),
-                selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-                label: 'Finanzas',
-              ),
-            ],
-          ),
+                  : contentColumn,
+          floatingActionButton: _buildContextualFab(context),
+          bottomNavigationBar:
+              isWide
+                  ? null
+                  : DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(color: c.borderSubtle)),
+                    ),
+                    child: NavigationBar(
+                      selectedIndex: _selectedIndex,
+                      onDestinationSelected: _setTab,
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(Icons.dashboard_outlined),
+                          selectedIcon: Icon(Icons.dashboard_rounded),
+                          label: 'Inicio',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.people_outline_rounded),
+                          selectedIcon: Icon(Icons.people_rounded),
+                          label: 'Alumnos',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.calendar_month_outlined),
+                          selectedIcon: Icon(Icons.calendar_month_rounded),
+                          label: 'Agenda',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.school_outlined),
+                          selectedIcon: Icon(Icons.school_rounded),
+                          label: 'Profes',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.account_balance_wallet_outlined),
+                          selectedIcon: Icon(
+                            Icons.account_balance_wallet_rounded,
+                          ),
+                          label: 'Finanzas',
+                        ),
+                      ],
+                    ),
+                  ),
+            );
+          },
         );
       },
     );

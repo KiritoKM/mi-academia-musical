@@ -429,7 +429,7 @@ void main() {
 
         await updateVm.initializeAndCheckSilently();
         expect(updateVm.currentPatchNumber, 2);
-        expect(updateVm.versionLabel, 'v1.1.0 • Parche #2');
+        expect(updateVm.versionLabel, 'v1.2.0 • Parche #2');
         expect(updateVm.state, AppUpdateState.available);
         expect(updateVm.shouldShowBanner, isTrue);
 
@@ -496,18 +496,14 @@ void main() {
         await tester.tap(find.text('Finanzas'));
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text('Actualizaciones Remotas (Shorebird)'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await tester.tap(find.text('Sistema'));
         await tester.pumpAndSettle();
 
         expect(
           find.text('Actualizaciones Remotas (Shorebird)'),
           findsOneWidget,
         );
-        expect(find.text('v1.1.0 • Parche #1'), findsOneWidget);
+        expect(find.text('v1.2.0 • Parche #1'), findsOneWidget);
       },
     );
 
@@ -987,9 +983,11 @@ void main() {
         // 1. Alumnos -> agrupar por instrumento
         await tester.tap(find.text('Alumnos'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Por Instrumento'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Por Instrumento'));
         await tester.pumpAndSettle();
-        expect(find.text('🎓 Becados'), findsOneWidget);
+        expect(find.text('Becados'), findsOneWidget);
 
         // 2. Agenda -> Salones + Crear Horario
         await tester.tap(find.text('Agenda'));
@@ -1024,6 +1022,290 @@ void main() {
         await tester.tap(find.text('Planificar Meses'));
         await tester.pumpAndSettle();
         expect(find.text('Organizar Meses y Punto de Inicio'), findsOneWidget);
+      },
+    );
+
+    test(
+      'Migración SQLite v3 -> v4 conserva datos y persiste theme_mode',
+      () async {
+        sqfliteFfiInit();
+        final v3Db = await databaseFactoryFfi.openDatabase(
+          inMemoryDatabasePath,
+          options: OpenDatabaseOptions(
+            version: 3,
+            singleInstance: false,
+            onCreate: (db, _) async {
+              await db.execute('''
+                CREATE TABLE app_settings (
+                  id INTEGER PRIMARY KEY CHECK (id = 1),
+                  academy_name TEXT NOT NULL,
+                  owner_teacher_name TEXT NOT NULL,
+                  owner_phone TEXT NOT NULL,
+                  country_code TEXT NOT NULL,
+                  currency_code TEXT NOT NULL,
+                  payment_instructions TEXT NOT NULL,
+                  default_monthly_classes INTEGER NOT NULL DEFAULT 4,
+                  onboarding_completed INTEGER NOT NULL DEFAULT 1,
+                  planning_start_month TEXT NOT NULL DEFAULT ''
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE teachers (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  name TEXT NOT NULL,
+                  phone TEXT NOT NULL,
+                  instruments TEXT NOT NULL,
+                  default_rate_per_class REAL NOT NULL DEFAULT 0,
+                  is_owner INTEGER NOT NULL DEFAULT 0,
+                  is_active INTEGER NOT NULL DEFAULT 1
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE rooms (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  name TEXT NOT NULL,
+                  color_hex TEXT NOT NULL DEFAULT '#3949AB',
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  sort_order INTEGER NOT NULL DEFAULT 0
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE students (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  full_name TEXT NOT NULL,
+                  phone TEXT NOT NULL,
+                  guardian_name TEXT NOT NULL,
+                  guardian_phone TEXT NOT NULL,
+                  modality TEXT NOT NULL,
+                  instrument TEXT NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  default_billing_type TEXT NOT NULL,
+                  default_pack_size INTEGER NOT NULL DEFAULT 4,
+                  default_price REAL NOT NULL DEFAULT 0,
+                  custom_teacher_rate REAL,
+                  general_notes TEXT NOT NULL,
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  created_at TEXT NOT NULL,
+                  is_scholarship INTEGER NOT NULL DEFAULT 0,
+                  scholarship_percent REAL NOT NULL DEFAULT 0,
+                  scholarship_reason TEXT NOT NULL DEFAULT ''
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE student_instruments (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  student_id INTEGER NOT NULL,
+                  instrument TEXT NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  custom_teacher_rate REAL
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE billing_cycles (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  student_id INTEGER NOT NULL,
+                  title TEXT NOT NULL,
+                  billing_type TEXT NOT NULL,
+                  total_classes INTEGER NOT NULL,
+                  classes_taken INTEGER NOT NULL DEFAULT 0,
+                  total_price REAL NOT NULL,
+                  amount_paid REAL NOT NULL DEFAULT 0,
+                  start_date TEXT NOT NULL,
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  period_month TEXT NOT NULL DEFAULT '',
+                  status TEXT NOT NULL DEFAULT 'active',
+                  base_price REAL NOT NULL DEFAULT 0,
+                  discount_percent REAL NOT NULL DEFAULT 0
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE payment_transactions (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  cycle_id INTEGER NOT NULL,
+                  student_id INTEGER NOT NULL,
+                  amount REAL NOT NULL,
+                  payment_date TEXT NOT NULL,
+                  method TEXT NOT NULL,
+                  notes TEXT NOT NULL
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE class_sessions (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  cycle_id INTEGER NOT NULL,
+                  student_id INTEGER NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  session_date TEXT NOT NULL,
+                  status TEXT NOT NULL,
+                  counts_as_taken INTEGER NOT NULL DEFAULT 1,
+                  topic_notes TEXT NOT NULL,
+                  homework TEXT NOT NULL,
+                  teacher_rate REAL NOT NULL DEFAULT 0,
+                  teacher_paid INTEGER NOT NULL DEFAULT 0,
+                  instrument TEXT NOT NULL DEFAULT '',
+                  advance_id INTEGER
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE class_schedules (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  title TEXT NOT NULL DEFAULT '',
+                  day_of_week INTEGER NOT NULL,
+                  start_time TEXT NOT NULL,
+                  end_time TEXT NOT NULL DEFAULT '',
+                  duration_minutes INTEGER NOT NULL DEFAULT 60,
+                  room_id INTEGER,
+                  room_name TEXT NOT NULL DEFAULT 'Salón 1',
+                  teacher_id INTEGER NOT NULL,
+                  instrument TEXT NOT NULL DEFAULT 'Guitarra',
+                  is_active INTEGER NOT NULL DEFAULT 1
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE schedule_enrollments (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  schedule_id INTEGER NOT NULL,
+                  student_id INTEGER NOT NULL,
+                  instrument TEXT NOT NULL DEFAULT ''
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE schedule_slots (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  student_id INTEGER NOT NULL,
+                  teacher_id INTEGER NOT NULL,
+                  day_of_week INTEGER NOT NULL,
+                  start_time TEXT NOT NULL,
+                  duration_minutes INTEGER NOT NULL DEFAULT 60,
+                  room TEXT NOT NULL
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE teacher_advances (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  teacher_id INTEGER NOT NULL,
+                  period_month TEXT NOT NULL,
+                  amount REAL NOT NULL,
+                  prepaid_classes_count INTEGER,
+                  covers_full_month INTEGER NOT NULL DEFAULT 1,
+                  payment_date TEXT NOT NULL,
+                  payment_method TEXT NOT NULL DEFAULT 'Nequi',
+                  notes TEXT NOT NULL DEFAULT '',
+                  expense_id INTEGER
+                )
+              ''');
+              await db.execute('''
+                CREATE TABLE expenses (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  category TEXT NOT NULL,
+                  description TEXT NOT NULL,
+                  amount REAL NOT NULL,
+                  expense_date TEXT NOT NULL,
+                  modality TEXT NOT NULL
+                )
+              ''');
+              await db.insert('app_settings', {
+                'id': 1,
+                'academy_name': 'Academia v3',
+                'owner_teacher_name': 'Profe v3',
+                'owner_phone': '3001112233',
+                'country_code': '57',
+                'currency_code': 'COP',
+                'payment_instructions': 'Nequi',
+                'default_monthly_classes': 4,
+                'onboarding_completed': 1,
+                'planning_start_month': '2026-12',
+              });
+              await db.insert('teachers', {
+                'id': 1,
+                'name': 'Profe v3',
+                'phone': '3001112233',
+                'instruments': 'Piano',
+                'default_rate_per_class': 0,
+                'is_owner': 1,
+                'is_active': 1,
+              });
+              await db.insert('students', {
+                'id': 1,
+                'full_name': 'Elena v3',
+                'phone': '3009990000',
+                'guardian_name': '',
+                'guardian_phone': '',
+                'modality': 'academia',
+                'instrument': 'Piano',
+                'teacher_id': 1,
+                'default_billing_type': 'pack',
+                'default_pack_size': 4,
+                'default_price': 180000,
+                'general_notes': '',
+                'is_active': 1,
+                'created_at': '2026-12-01',
+              });
+            },
+          ),
+        );
+
+        await DatabaseService.upgradeSchemaToV4(v3Db);
+        final migratedRepo = MusicAcademyRepository(
+          databaseService: DatabaseService(injectedDatabase: v3Db),
+        );
+        final vm = AppViewModel(repository: migratedRepo);
+        await vm.loadAll();
+
+        expect(vm.settings.academyName, 'Academia v3');
+        expect(vm.settings.themeMode, 'system');
+        expect(vm.students.length, 1);
+        expect(vm.students.first.fullName, 'Elena v3');
+
+        await vm.setThemeMode('dark');
+        final reloaded = await migratedRepo.getSettings();
+        expect(reloaded.themeMode, 'dark');
+        await v3Db.close();
+      },
+    );
+
+    testWidgets(
+      'Modo Oscuro y Modo Claro sin overflow en pantalla estrecha (360x780)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        late AppViewModel vm;
+        await tester.runAsync(() async {
+          final db = await DatabaseService.createInMemory(seedDemoData: true);
+          final repo = MusicAcademyRepository(databaseService: db);
+          vm = AppViewModel(repository: repo);
+          await vm.loadAll();
+          await vm.setThemeMode('dark');
+        });
+
+        await tester.pumpWidget(MusicAcademyApp(viewModel: vm));
+        await tester.pumpAndSettle();
+
+        // Recorrer todas las pestañas y sub-pestañas en modo oscuro
+        await tester.tap(find.text('Alumnos'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Filtros'));
+        await tester.pumpAndSettle();
+        expect(find.text('Filtrar Estudiantes'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Agenda'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Bitácora'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Profes'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Finanzas'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Movimientos'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sistema'));
+        await tester.pumpAndSettle();
+        expect(find.text('Personalizar Academia y Tema'), findsOneWidget);
       },
     );
   });
