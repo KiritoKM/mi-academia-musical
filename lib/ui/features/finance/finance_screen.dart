@@ -14,6 +14,8 @@ import '../../core/widgets/status_pill.dart';
 import '../../view_models/app_view_model.dart';
 import '../../view_models/update_view_model.dart';
 import '../schedule/schedule_modals.dart';
+import 'finance_categories_modal.dart';
+import 'finance_movement_modal.dart';
 import 'month_planning_modal.dart';
 import 'monthly_finance_chart.dart';
 
@@ -30,12 +32,27 @@ class FinanceScreen extends StatefulWidget {
   static Future<void> showAddExpenseModal(
     BuildContext context, {
     required AppViewModel viewModel,
-  }) async {
-    await showAppBottomSheet<void>(
-      context: context,
-      builder: (_) => _AddExpenseSheet(viewModel: viewModel),
-    );
-  }
+  }) =>
+      FinanceMovementModal.show(
+        context,
+        viewModel: viewModel,
+        initialIsIncome: false,
+      );
+
+  static Future<void> showMovementModal(
+    BuildContext context, {
+    required AppViewModel viewModel,
+    bool initialIsIncome = false,
+    ExtraIncome? existingIncome,
+    Expense? existingExpense,
+  }) =>
+      FinanceMovementModal.show(
+        context,
+        viewModel: viewModel,
+        initialIsIncome: initialIsIncome,
+        existingIncome: existingIncome,
+        existingExpense: existingExpense,
+      );
 
   static Future<void> showBackupModal(
     BuildContext context, {
@@ -64,126 +81,6 @@ class FinanceScreen extends StatefulWidget {
 
   @override
   State<FinanceScreen> createState() => _FinanceScreenState();
-}
-
-class _AddExpenseSheet extends StatefulWidget {
-  const _AddExpenseSheet({required this.viewModel});
-
-  final AppViewModel viewModel;
-
-  @override
-  State<_AddExpenseSheet> createState() => _AddExpenseSheetState();
-}
-
-class _AddExpenseSheetState extends State<_AddExpenseSheet> {
-  String _selectedCategory = Expense.standardCategories[1];
-  Modality _selectedModality = Modality.academia;
-  final TextEditingController _descriptionController = TextEditingController();
-  final TextEditingController _amountController = TextEditingController();
-
-  @override
-  void dispose() {
-    _descriptionController.dispose();
-    _amountController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBottomSheet(
-      title: 'Registrar Gasto / Egreso',
-      subtitle: 'Arriendo, nómina, instrumentos o servicios',
-      icon: Icons.add_card_rounded,
-      footer: SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          icon: const Icon(Icons.save_outlined),
-          label: const Text('Guardar Gasto'),
-          onPressed: () async {
-            final amount =
-                double.tryParse(_amountController.text.trim()) ?? 0;
-            if (amount <= 0) return;
-
-            await widget.viewModel.addExpense(
-              category: _selectedCategory,
-              description:
-                  _descriptionController.text.trim().isNotEmpty
-                      ? _descriptionController.text.trim()
-                      : _selectedCategory,
-              amount: amount,
-              modality: _selectedModality,
-            );
-            if (context.mounted) {
-              Navigator.of(context).pop();
-            }
-          },
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<Modality>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: Modality.academia,
-                  label: Text('Academia'),
-                ),
-                ButtonSegment(
-                  value: Modality.particular,
-                  label: Text('Particulares'),
-                ),
-              ],
-              selected: {_selectedModality},
-              onSelectionChanged: (val) {
-                setState(() => _selectedModality = val.first);
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedCategory,
-            decoration: const InputDecoration(
-              labelText: 'Categoría del gasto',
-            ),
-            items:
-                Expense.standardCategories.map((cat) {
-                  return DropdownMenuItem<String>(
-                    value: cat,
-                    child: Text(cat, overflow: TextOverflow.ellipsis),
-                  );
-                }).toList(),
-            onChanged: (val) {
-              if (val != null) {
-                setState(() => _selectedCategory = val);
-              }
-            },
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _amountController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Valor en COP *',
-              prefixText: r'$ ',
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _descriptionController,
-            decoration: const InputDecoration(
-              labelText: 'Descripción (opcional)',
-              hintText: 'Ej. Arriendo local / Cuerdas de guitarra',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _BackupSheet extends StatefulWidget {
@@ -306,8 +203,9 @@ class _MonthlyReportSheet extends StatelessWidget {
     );
     final csvText = MonthlyReportService.buildCsvReport(
       periodLabel: periodLabel,
-      payments: viewModel.allPayments,
-      expenses: viewModel.expenses,
+      payments: viewModel.filteredFinancePayments,
+      expenses: viewModel.filteredExpenses,
+      extraIncomes: viewModel.filteredExtraIncomes,
       summary: viewModel.financialSummary,
     );
 
@@ -392,7 +290,15 @@ class _MonthlyReportSheet extends StatelessWidget {
 
 class _FinanceScreenState extends State<FinanceScreen> {
   int _selectedSection = 0; // 0 = Resumen, 1 = Movimientos, 2 = Sistema
-  int _movementsFilter = 0; // 0 = Todos, 1 = Ingresos, 2 = Gastos
+  int _movementsFilter = 0; // 0 = Todos, 1 = Ingresos, 2 = Extra, 3 = Gastos
+  bool _breakdownShowIncome = false;
+  final TextEditingController _movementsQueryController = TextEditingController();
+
+  @override
+  void dispose() {
+    _movementsQueryController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -682,6 +588,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
         const SizedBox(height: 12),
         MonthlyFinanceChart(points: widget.viewModel.monthlyFinanceSeries),
         const SizedBox(height: 12),
+        _buildCategoryBreakdownCard(context),
+        const SizedBox(height: 12),
+        _buildPaymentMethodBalancesCard(context),
+        const SizedBox(height: 12),
         AcademyCard(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -699,10 +609,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
-                icon: const Icon(Icons.backup_outlined, size: 18),
-                label: const Text('JSON'),
+                icon: const Icon(Icons.label_outline_rounded, size: 18),
+                label: const Text('Categorías'),
                 onPressed:
-                    () => FinanceScreen.showBackupModal(
+                    () => FinanceCategoriesModal.show(
                       context,
                       viewModel: widget.viewModel,
                     ),
@@ -714,156 +624,150 @@ class _FinanceScreenState extends State<FinanceScreen> {
     );
   }
 
-  Widget _buildMovementsTab(BuildContext context) {
+  Widget _buildCategoryBreakdownCard(BuildContext context) {
     final c = context.academyColors;
-    final payments = widget.viewModel.allPayments;
-    final expenses = widget.viewModel.expenses;
+    final cs = Theme.of(context).colorScheme;
+    final items =
+        _breakdownShowIncome
+            ? widget.viewModel.incomeCategoryBreakdown
+            : widget.viewModel.expenseCategoryBreakdown;
+    final accentColor = _breakdownShowIncome ? c.success : c.warning;
 
-    final showPayments = _movementsFilter == 0 || _movementsFilter == 1;
-    final showExpenses = _movementsFilter == 0 || _movementsFilter == 2;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            ChoiceChip(
-              visualDensity: VisualDensity.compact,
-              label: Text('Todos (${payments.length + expenses.length})'),
-              selected: _movementsFilter == 0,
-              onSelected: (_) => setState(() => _movementsFilter = 0),
-            ),
-            ChoiceChip(
-              visualDensity: VisualDensity.compact,
-              label: Text('Ingresos (${payments.length})'),
-              selected: _movementsFilter == 1,
-              onSelected: (_) => setState(() => _movementsFilter = 1),
-            ),
-            ChoiceChip(
-              visualDensity: VisualDensity.compact,
-              label: Text('Gastos (${expenses.length})'),
-              selected: _movementsFilter == 2,
-              onSelected: (_) => setState(() => _movementsFilter = 2),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if ((showPayments && payments.isEmpty) &&
-            (showExpenses && expenses.isEmpty))
-          EmptyStateView(
-            icon: Icons.receipt_long_rounded,
-            title: 'Sin movimientos registrados',
-            subtitle:
-                'Aquí verás los abonos de estudiantes y tus gastos operativos.',
-            actionLabel: 'Registrar Gasto',
-            onAction:
-                () => FinanceScreen.showAddExpenseModal(
-                  context,
-                  viewModel: widget.viewModel,
-                ),
-          )
-        else ...[
-          if (showExpenses)
-            ...expenses.map((expense) {
-              return AcademyCard(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                child: Row(
+    return AcademyCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Text(
+                'Desglose por Categoría',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Gastos', style: TextStyle(fontSize: 12)),
+                    selected: !_breakdownShowIncome,
+                    onSelected: (_) => setState(() => _breakdownShowIncome = false),
+                  ),
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Ingresos', style: TextStyle(fontSize: 12)),
+                    selected: _breakdownShowIncome,
+                    onSelected: (_) => setState(() => _breakdownShowIncome = true),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (items.isEmpty)
+            Text(
+              _breakdownShowIncome
+                  ? 'Aún no hay ingresos registrados en este periodo.'
+                  : 'Aún no hay gastos registrados en este periodo.',
+              style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+            )
+          else
+            ...items.take(6).map((item) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: c.warningContainer,
-                      child: Icon(
-                        Icons.north_east_rounded,
-                        color: c.warning,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            expense.category,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.category,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          Text(
-                            '${expense.expenseDate} • ${expense.modality.label} • ${expense.description}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          '-${CopFormatter.format(expense.amount)}',
-                          style: AppTheme.tabular(
-                            TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                              color: c.warning,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                        InkWell(
-                          onTap:
-                              () => widget.viewModel.deleteExpense(expense.id),
-                          child: Padding(
-                            padding: const EdgeInsets.all(2),
-                            child: Text(
-                              'Eliminar',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: c.textSecondary,
-                              ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${ScholarshipCalculator.formatPercent(item.percentage)} • ${CopFormatter.format(item.amount)}',
+                          style: AppTheme.tabular(
+                            TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
                             ),
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (item.percentage / 100.0).clamp(0.0, 1.0),
+                        minHeight: 6,
+                        backgroundColor: cs.primary.withValues(alpha: 0.08),
+                        valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                      ),
+                    ),
                   ],
                 ),
               );
             }),
-          if (showPayments)
-            ...payments.take(20).map((p) {
-              return AcademyCard(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentMethodBalancesCard(BuildContext context) {
+    final c = context.academyColors;
+    final balances = widget.viewModel.paymentMethodBalances;
+
+    return AcademyCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Caja por Método de Pago',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 10),
+          if (balances.isEmpty)
+            Text(
+              'Sin movimientos en este periodo para calcular saldos por cuenta.',
+              style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+            )
+          else
+            ...balances.map((b) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: c.successContainer,
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: c.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.borderSubtle),
+                      ),
+                      alignment: Alignment.center,
                       child:
-                          isNequiMethod(p.method)
+                          isNequiMethod(b.method)
                               ? const NequiBrandIcon(size: 18)
                               : Icon(
-                                Icons.south_west_rounded,
-                                color: c.success,
+                                Icons.account_balance_wallet_outlined,
                                 size: 18,
+                                color: c.textSecondary,
                               ),
                     ),
                     const SizedBox(width: 10),
@@ -872,21 +776,20 @@ class _FinanceScreenState extends State<FinanceScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            p.studentName ?? 'Estudiante',
+                            b.method,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
+                              fontSize: 13,
                             ),
                           ),
                           Text(
-                            '${p.paymentDate} • ${p.method}${p.notes.isNotEmpty ? " • ${p.notes}" : ""}',
-                            maxLines: 2,
+                            '+${CopFormatter.format(b.income)}  |  -${CopFormatter.format(b.expenses)}',
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: c.textSecondary,
+                            style: AppTheme.tabular(
+                              TextStyle(fontSize: 11.5, color: c.textSecondary),
                             ),
                           ),
                         ],
@@ -894,12 +797,12 @@ class _FinanceScreenState extends State<FinanceScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '+${CopFormatter.format(p.amount)}',
+                      CopFormatter.format(b.net),
                       style: AppTheme.tabular(
                         TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           fontSize: 13.5,
-                          color: c.success,
+                          color: b.net >= 0 ? c.success : c.warning,
                         ),
                       ),
                     ),
@@ -908,6 +811,260 @@ class _FinanceScreenState extends State<FinanceScreen> {
               );
             }),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMovementsTab(BuildContext context) {
+    final c = context.academyColors;
+    final allMovements = widget.viewModel.unifiedFinanceMovements;
+    final paymentsCount = widget.viewModel.filteredFinancePayments.length;
+    final extraCount = widget.viewModel.filteredExtraIncomes.length;
+    final expensesCount = widget.viewModel.filteredExpenses.length;
+    final query = _movementsQueryController.text.trim().toLowerCase();
+
+    final filteredMovements =
+        allMovements.where((m) {
+          final matchesType = switch (_movementsFilter) {
+            1 => m.kind == FinanceMovementKind.studentPayment,
+            2 => m.kind == FinanceMovementKind.extraIncome,
+            3 => m.kind == FinanceMovementKind.expense,
+            _ => true,
+          };
+          if (!matchesType) return false;
+          if (query.isEmpty) return true;
+          return m.title.toLowerCase().contains(query) ||
+              m.subtitle.toLowerCase().contains(query) ||
+              m.category.toLowerCase().contains(query) ||
+              m.paymentMethod.toLowerCase().contains(query) ||
+              m.date.toLowerCase().contains(query);
+        }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _movementsQueryController,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Buscar movimiento, alumno o categoría...',
+            prefixIcon: const Icon(Icons.search_rounded),
+            isDense: true,
+            suffixIcon:
+                _movementsQueryController.text.isNotEmpty
+                    ? IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () {
+                        _movementsQueryController.clear();
+                        setState(() {});
+                      },
+                    )
+                    : null,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              label: Text('Todos (${allMovements.length})'),
+              selected: _movementsFilter == 0,
+              onSelected: (_) => setState(() => _movementsFilter = 0),
+            ),
+            ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              label: Text('Ingresos ($paymentsCount)'),
+              selected: _movementsFilter == 1,
+              onSelected: (_) => setState(() => _movementsFilter = 1),
+            ),
+            ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              label: Text('Extra ($extraCount)'),
+              selected: _movementsFilter == 2,
+              onSelected: (_) => setState(() => _movementsFilter = 2),
+            ),
+            ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              label: Text('Gastos ($expensesCount)'),
+              selected: _movementsFilter == 3,
+              onSelected: (_) => setState(() => _movementsFilter = 3),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (filteredMovements.isEmpty)
+          EmptyStateView(
+            icon: Icons.receipt_long_rounded,
+            title: 'Sin movimientos registrados',
+            subtitle:
+                'Aquí verás abonos de estudiantes, ingresos extra y tus gastos operativos.',
+            actionLabel: 'Nuevo Movimiento',
+            onAction:
+                () => FinanceScreen.showMovementModal(
+                  context,
+                  viewModel: widget.viewModel,
+                ),
+          )
+        else
+          ...filteredMovements.take(60).map((m) {
+            final isIncome = m.isIncome;
+            final badgeBg = isIncome ? c.successContainer : c.warningContainer;
+            final amountColor = isIncome ? c.success : c.warning;
+            final prefix = isIncome ? '+' : '-';
+
+            return AcademyCard(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: badgeBg,
+                    child:
+                        isNequiMethod(m.paymentMethod)
+                            ? const NequiBrandIcon(size: 18)
+                            : Icon(
+                              isIncome
+                                  ? Icons.south_west_rounded
+                                  : Icons.north_east_rounded,
+                              color: amountColor,
+                              size: 18,
+                            ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        Text(
+                          '${m.date} • ${m.paymentMethod}'
+                          '${m.modality != null ? " • ${m.modality!.label}" : ""}'
+                          '${m.subtitle.isNotEmpty ? " • ${m.subtitle}" : ""}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '$prefix${CopFormatter.format(m.amount)}',
+                        style: AppTheme.tabular(
+                          TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: amountColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () {
+                              if (m.kind == FinanceMovementKind.studentPayment &&
+                                  m.studentPayment != null) {
+                                final p = m.studentPayment!;
+                                final st = widget.viewModel.findStudentById(
+                                  p.studentId,
+                                );
+                                if (st != null) {
+                                  ActionModals.showRecordPaymentModal(
+                                    context,
+                                    viewModel: widget.viewModel,
+                                    student: st,
+                                    existingPayment: p,
+                                  );
+                                }
+                              } else if (m.kind ==
+                                      FinanceMovementKind.extraIncome &&
+                                  m.extraIncome != null) {
+                                FinanceScreen.showMovementModal(
+                                  context,
+                                  viewModel: widget.viewModel,
+                                  initialIsIncome: true,
+                                  existingIncome: m.extraIncome,
+                                );
+                              } else if (m.kind == FinanceMovementKind.expense &&
+                                  m.expense != null) {
+                                FinanceScreen.showMovementModal(
+                                  context,
+                                  viewModel: widget.viewModel,
+                                  initialIsIncome: false,
+                                  existingExpense: m.expense,
+                                );
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Icon(
+                                Icons.edit_outlined,
+                                size: 16,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () {
+                              if (m.kind == FinanceMovementKind.studentPayment &&
+                                  m.studentPayment != null) {
+                                final p = m.studentPayment!;
+                                widget.viewModel.deletePayment(p.id, p.cycleId);
+                              } else if (m.kind ==
+                                      FinanceMovementKind.extraIncome &&
+                                  m.extraIncome != null) {
+                                widget.viewModel.deleteExtraIncome(
+                                  m.extraIncome!.id,
+                                );
+                              } else if (m.kind == FinanceMovementKind.expense &&
+                                  m.expense != null) {
+                                widget.viewModel.deleteExpense(m.expense!.id);
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 16,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
       ],
     );
   }
@@ -933,6 +1090,24 @@ class _FinanceScreenState extends State<FinanceScreen> {
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap:
                     () => ActionModals.showAcademySettingsModal(
+                      context,
+                      viewModel: widget.viewModel,
+                    ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.label_outline_rounded),
+                title: const Text(
+                  'Categorías de Finanzas',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '${widget.viewModel.expenseCategories.length} egresos • ${widget.viewModel.incomeCategories.length} ingresos extra',
+                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap:
+                    () => FinanceCategoriesModal.show(
                       context,
                       viewModel: widget.viewModel,
                     ),

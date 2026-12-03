@@ -33,6 +33,81 @@ enum BillingType {
   }
 }
 
+enum ScholarshipType {
+  fixedPrice,
+  fixedDiscount,
+  percent;
+
+  String get label => switch (this) {
+    ScholarshipType.fixedPrice => 'Tarifa pactada',
+    ScholarshipType.fixedDiscount => 'Descuento COP',
+    ScholarshipType.percent => 'Porcentaje %',
+  };
+
+  String get dbValue => switch (this) {
+    ScholarshipType.fixedPrice => 'fixed_price',
+    ScholarshipType.fixedDiscount => 'fixed_discount',
+    ScholarshipType.percent => 'percent',
+  };
+
+  static ScholarshipType fromString(String value) {
+    return switch (value) {
+      'fixed_price' => ScholarshipType.fixedPrice,
+      'fixed_discount' => ScholarshipType.fixedDiscount,
+      _ => ScholarshipType.percent,
+    };
+  }
+}
+
+class ScholarshipCalculator {
+  static double computeNetPrice({
+    required double basePrice,
+    required bool isScholarship,
+    required ScholarshipType type,
+    required double value,
+  }) {
+    final safeBase = basePrice.clamp(0.0, double.infinity).toDouble();
+    if (!isScholarship || safeBase <= 0) {
+      return safeBase.roundToDouble();
+    }
+    return switch (type) {
+      ScholarshipType.fixedPrice => value.clamp(0.0, safeBase).roundToDouble(),
+      ScholarshipType.fixedDiscount =>
+        (safeBase - value).clamp(0.0, safeBase).roundToDouble(),
+      ScholarshipType.percent =>
+        (safeBase * (1.0 - value.clamp(0.0, 100.0) / 100.0)).roundToDouble(),
+    };
+  }
+
+  static double computeEffectivePercent({
+    required double basePrice,
+    required double netPrice,
+  }) {
+    if (basePrice <= 0) return 0.0;
+    final discount = (basePrice - netPrice).clamp(0.0, basePrice);
+    final raw = (discount / basePrice) * 100.0;
+    return (raw * 100).round() / 100.0;
+  }
+
+  static String formatPercent(double pct) {
+    final safe = pct.clamp(0.0, 100.0);
+    if ((safe - safe.roundToDouble()).abs() < 0.005) {
+      return '${safe.round()}%';
+    }
+    final formatted = safe.toStringAsFixed(2).replaceFirst(
+      RegExp(r'\.?0+$'),
+      '',
+    );
+    return '$formatted%';
+  }
+
+  static double? parseDecimalInput(String raw) {
+    final normalized = raw.trim().replaceAll(',', '.');
+    if (normalized.isEmpty) return null;
+    return double.tryParse(normalized);
+  }
+}
+
 enum AttendanceStatus {
   vista,
   canceladaSinAviso,
@@ -562,6 +637,8 @@ class Student {
     required this.createdAt,
     this.isScholarship = false,
     this.scholarshipPercent = 0.0,
+    this.scholarshipType = ScholarshipType.percent,
+    this.scholarshipValue = 0.0,
     this.scholarshipReason = '',
     this.teacherName,
     this.teacherIsOwner = true,
@@ -586,6 +663,8 @@ class Student {
   final String createdAt;
   final bool isScholarship;
   final double scholarshipPercent;
+  final ScholarshipType scholarshipType;
+  final double scholarshipValue;
   final String scholarshipReason;
 
   // Joined / hydrated fields
@@ -594,20 +673,44 @@ class Student {
   final BillingCycle? activeCycle;
   final List<StudentInstrument> enrolledInstruments;
 
-  bool get isFullScholarship => isScholarship && scholarshipPercent >= 100;
+  double get netDefaultPrice => ScholarshipCalculator.computeNetPrice(
+    basePrice: defaultPrice,
+    isScholarship: isScholarship,
+    type: scholarshipType,
+    value: scholarshipValue,
+  );
+
+  double get effectiveScholarshipPercent {
+    if (!isScholarship) return 0.0;
+    if (scholarshipType == ScholarshipType.percent) {
+      return scholarshipValue.clamp(0.0, 100.0);
+    }
+    return ScholarshipCalculator.computeEffectivePercent(
+      basePrice: defaultPrice,
+      netPrice: netDefaultPrice,
+    );
+  }
+
+  bool get isFullScholarship =>
+      isScholarship &&
+      (netDefaultPrice <= 0 || effectiveScholarshipPercent >= 100);
+
   bool get hasPartialScholarship =>
-      isScholarship && scholarshipPercent > 0 && scholarshipPercent < 100;
+      isScholarship &&
+      !isFullScholarship &&
+      (netDefaultPrice < defaultPrice || effectiveScholarshipPercent > 0);
 
   String get scholarshipBadgeLabel {
     if (!isScholarship) return '';
-    if (scholarshipPercent >= 100) return 'Becado 100%';
-    return 'Beca ${scholarshipPercent.round()}%';
-  }
-
-  double get netDefaultPrice {
-    if (!isScholarship || scholarshipPercent <= 0) return defaultPrice;
-    final pct = scholarshipPercent.clamp(0.0, 100.0);
-    return (defaultPrice * (1.0 - pct / 100.0)).roundToDouble();
+    if (isFullScholarship) return 'Becado 100%';
+    return switch (scholarshipType) {
+      ScholarshipType.fixedPrice =>
+        'Beca • ${CopFormatter.format(netDefaultPrice)}',
+      ScholarshipType.fixedDiscount =>
+        'Beca -${CopFormatter.format(scholarshipValue)}',
+      ScholarshipType.percent =>
+        'Beca ${ScholarshipCalculator.formatPercent(effectiveScholarshipPercent)}',
+    };
   }
 
   List<String> get instrumentList {
@@ -670,6 +773,8 @@ class Student {
       'created_at': createdAt,
       'is_scholarship': isScholarship ? 1 : 0,
       'scholarship_percent': scholarshipPercent,
+      'scholarship_type': scholarshipType.dbValue,
+      'scholarship_value': scholarshipValue,
       'scholarship_reason': scholarshipReason,
     };
   }
@@ -679,6 +784,17 @@ class Student {
     BillingCycle? activeCycle,
     List<StudentInstrument> enrolledInstruments = const [],
   }) {
+    final isSch = (map['is_scholarship'] as num? ?? 0).toInt() == 1;
+    final schPercent = (map['scholarship_percent'] as num?)?.toDouble() ?? 0.0;
+    final schType = ScholarshipType.fromString(
+      map['scholarship_type'] as String? ?? 'percent',
+    );
+    final rawValue = (map['scholarship_value'] as num?)?.toDouble() ?? 0.0;
+    final resolvedValue =
+        (isSch && schType == ScholarshipType.percent && rawValue == 0.0)
+            ? schPercent
+            : rawValue;
+
     return Student(
       id: (map['id'] as num).toInt(),
       fullName: map['full_name'] as String? ?? '',
@@ -697,9 +813,10 @@ class Student {
       generalNotes: map['general_notes'] as String? ?? '',
       isActive: (map['is_active'] as num? ?? 1).toInt() == 1,
       createdAt: map['created_at'] as String? ?? '',
-      isScholarship: (map['is_scholarship'] as num? ?? 0).toInt() == 1,
-      scholarshipPercent:
-          (map['scholarship_percent'] as num?)?.toDouble() ?? 0.0,
+      isScholarship: isSch,
+      scholarshipPercent: schPercent,
+      scholarshipType: schType,
+      scholarshipValue: resolvedValue,
       scholarshipReason: map['scholarship_reason'] as String? ?? '',
       teacherName: map['teacher_name'] as String?,
       teacherIsOwner: (map['teacher_is_owner'] as num? ?? 1).toInt() == 1,
@@ -1067,6 +1184,7 @@ class Expense {
     required this.amount,
     required this.expenseDate,
     required this.modality,
+    this.paymentMethod = 'Efectivo',
   });
 
   final int id;
@@ -1075,6 +1193,7 @@ class Expense {
   final double amount;
   final String expenseDate;
   final Modality modality;
+  final String paymentMethod;
 
   static const List<String> standardCategories = [
     'Pago a Profesores',
@@ -1094,6 +1213,7 @@ class Expense {
       'amount': amount,
       'expense_date': expenseDate,
       'modality': modality.name,
+      'payment_method': paymentMethod,
     };
   }
 
@@ -1105,8 +1225,162 @@ class Expense {
       amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
       expenseDate: map['expense_date'] as String? ?? '',
       modality: Modality.fromString(map['modality'] as String? ?? 'academia'),
+      paymentMethod: map['payment_method'] as String? ?? 'Efectivo',
     );
   }
+}
+
+class ExtraIncome {
+  const ExtraIncome({
+    required this.id,
+    required this.category,
+    required this.description,
+    required this.amount,
+    required this.incomeDate,
+    required this.modality,
+    this.paymentMethod = 'Nequi',
+  });
+
+  final int id;
+  final String category;
+  final String description;
+  final double amount;
+  final String incomeDate;
+  final Modality modality;
+  final String paymentMethod;
+
+  static const List<String> standardCategories = [
+    'Matrículas / Inscripciones',
+    'Venta de Accesorios / Instrumentos',
+    'Alquiler de Salón',
+    'Conciertos / Recitales',
+    'Talleres / Seminarios',
+    'Donación / Apoyo',
+    'Otro',
+  ];
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id > 0) 'id': id,
+      'category': category,
+      'description': description,
+      'amount': amount,
+      'income_date': incomeDate,
+      'modality': modality.name,
+      'payment_method': paymentMethod,
+    };
+  }
+
+  factory ExtraIncome.fromMap(Map<String, dynamic> map) {
+    return ExtraIncome(
+      id: (map['id'] as num).toInt(),
+      category: map['category'] as String? ?? 'Otro',
+      description: map['description'] as String? ?? '',
+      amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
+      incomeDate: map['income_date'] as String? ?? '',
+      modality: Modality.fromString(map['modality'] as String? ?? 'academia'),
+      paymentMethod: map['payment_method'] as String? ?? 'Nequi',
+    );
+  }
+}
+
+class FinanceCategory {
+  const FinanceCategory({
+    required this.id,
+    required this.type,
+    required this.name,
+    this.isDefault = false,
+  });
+
+  final int id;
+  final String type; // 'income' | 'expense'
+  final String name;
+  final bool isDefault;
+
+  bool get isIncome => type == 'income';
+  bool get isExpense => type == 'expense';
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id > 0) 'id': id,
+      'type': type,
+      'name': name,
+      'is_default': isDefault ? 1 : 0,
+    };
+  }
+
+  factory FinanceCategory.fromMap(Map<String, dynamic> map) {
+    return FinanceCategory(
+      id: (map['id'] as num).toInt(),
+      type: map['type'] as String? ?? 'expense',
+      name: map['name'] as String? ?? 'Otro',
+      isDefault: (map['is_default'] as num? ?? 0).toInt() == 1,
+    );
+  }
+}
+
+class CategoryBreakdownItem {
+  const CategoryBreakdownItem({
+    required this.category,
+    required this.amount,
+    required this.percentage,
+    required this.count,
+  });
+
+  final String category;
+  final double amount;
+  final double percentage;
+  final int count;
+}
+
+class PaymentMethodBalance {
+  const PaymentMethodBalance({
+    required this.method,
+    required this.income,
+    required this.expenses,
+  });
+
+  final String method;
+  final double income;
+  final double expenses;
+
+  double get net => income - expenses;
+}
+
+enum FinanceMovementKind { studentPayment, extraIncome, expense }
+
+class UnifiedFinanceMovement {
+  const UnifiedFinanceMovement({
+    required this.id,
+    required this.kind,
+    required this.date,
+    required this.title,
+    required this.subtitle,
+    required this.category,
+    required this.paymentMethod,
+    required this.amount,
+    this.modality,
+    this.studentPayment,
+    this.extraIncome,
+    this.expense,
+  });
+
+  final int id;
+  final FinanceMovementKind kind;
+  final String date;
+  final String title;
+  final String subtitle;
+  final String category;
+  final String paymentMethod;
+  final double amount;
+  final Modality? modality;
+  final PaymentTransaction? studentPayment;
+  final ExtraIncome? extraIncome;
+  final Expense? expense;
+
+  bool get isIncome =>
+      kind == FinanceMovementKind.studentPayment ||
+      kind == FinanceMovementKind.extraIncome;
 }
 
 class TeacherAdvance {
@@ -1216,6 +1490,8 @@ class FinancialSummary {
     required this.academiaExpenses,
     required this.particularExpenses,
     required this.unpaidTeachersTotal,
+    this.academiaExtraIncome = 0.0,
+    this.particularExtraIncome = 0.0,
   });
 
   final double academiaIncome;
@@ -1225,8 +1501,13 @@ class FinancialSummary {
   final double academiaExpenses;
   final double particularExpenses;
   final double unpaidTeachersTotal;
+  final double academiaExtraIncome;
+  final double particularExtraIncome;
 
   double get totalIncome => academiaIncome + particularIncome;
+  double get totalExtraIncome => academiaExtraIncome + particularExtraIncome;
+  double get totalStudentPaymentsIncome =>
+      (totalIncome - totalExtraIncome).clamp(0.0, double.infinity);
   double get totalPendingReceivables =>
       academiaPendingReceivables + particularPendingReceivables;
   double get totalExpenses => academiaExpenses + particularExpenses;

@@ -302,6 +302,8 @@ class MusicAcademyRepository {
     instruments,
     bool isScholarship = false,
     double scholarshipPercent = 0.0,
+    ScholarshipType scholarshipType = ScholarshipType.percent,
+    double? scholarshipValue,
     String scholarshipReason = '',
     String? initialPeriodMonth,
     String? initialStartDate,
@@ -348,10 +350,22 @@ class MusicAcademyRepository {
         .toSet()
         .join(' + ');
 
+    final resolvedValue = scholarshipValue ?? scholarshipPercent;
+    final netPrice = ScholarshipCalculator.computeNetPrice(
+      basePrice: price,
+      isScholarship: isScholarship,
+      type: scholarshipType,
+      value: resolvedValue,
+    );
     final clampedDiscount =
-        isScholarship ? scholarshipPercent.clamp(0.0, 100.0) : 0.0;
-    final netPrice =
-        (price * (1.0 - clampedDiscount / 100.0)).roundToDouble();
+        isScholarship
+            ? (scholarshipType == ScholarshipType.percent
+                ? resolvedValue.clamp(0.0, 100.0)
+                : ScholarshipCalculator.computeEffectivePercent(
+                  basePrice: price,
+                  netPrice: netPrice,
+                ))
+            : 0.0;
 
     return db.transaction((txn) async {
       final studentId = await txn.insert('students', {
@@ -371,6 +385,8 @@ class MusicAcademyRepository {
         'created_at': today,
         'is_scholarship': isScholarship ? 1 : 0,
         'scholarship_percent': clampedDiscount,
+        'scholarship_type': scholarshipType.dbValue,
+        'scholarship_value': isScholarship ? resolvedValue : 0.0,
         'scholarship_reason': scholarshipReason.trim(),
       });
 
@@ -532,6 +548,8 @@ class MusicAcademyRepository {
     instruments,
     bool isScholarship = false,
     double scholarshipPercent = 0.0,
+    ScholarshipType scholarshipType = ScholarshipType.percent,
+    double? scholarshipValue,
     String scholarshipReason = '',
   }) async {
     final db = await _databaseService.database;
@@ -551,10 +569,22 @@ class MusicAcademyRepository {
         .toSet()
         .join(' + ');
     final primaryTeacherId = resolvedInstruments.first.teacherId;
+    final resolvedValue = scholarshipValue ?? scholarshipPercent;
+    final netPrice = ScholarshipCalculator.computeNetPrice(
+      basePrice: defaultPrice,
+      isScholarship: isScholarship,
+      type: scholarshipType,
+      value: resolvedValue,
+    );
     final clampedDiscount =
-        isScholarship ? scholarshipPercent.clamp(0.0, 100.0) : 0.0;
-    final netPrice =
-        (defaultPrice * (1.0 - clampedDiscount / 100.0)).roundToDouble();
+        isScholarship
+            ? (scholarshipType == ScholarshipType.percent
+                ? resolvedValue.clamp(0.0, 100.0)
+                : ScholarshipCalculator.computeEffectivePercent(
+                  basePrice: defaultPrice,
+                  netPrice: netPrice,
+                ))
+            : 0.0;
 
     await db.transaction((txn) async {
       await txn.update(
@@ -575,6 +605,8 @@ class MusicAcademyRepository {
           'general_notes': generalNotes.trim(),
           'is_scholarship': isScholarship ? 1 : 0,
           'scholarship_percent': clampedDiscount,
+          'scholarship_type': scholarshipType.dbValue,
+          'scholarship_value': isScholarship ? resolvedValue : 0.0,
           'scholarship_reason': scholarshipReason.trim(),
         },
         where: 'id = ?',
@@ -876,6 +908,31 @@ class MusicAcademyRepository {
     await db.transaction((txn) async {
       await txn.delete(
         'payment_transactions',
+        where: 'id = ?',
+        whereArgs: [paymentId],
+      );
+      await _recalculateCyclePaidAmount(txn, cycleId);
+    });
+  }
+
+  Future<void> updatePayment({
+    required int paymentId,
+    required int cycleId,
+    required double amount,
+    required String paymentDate,
+    required String method,
+    required String notes,
+  }) async {
+    final db = await _databaseService.database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'payment_transactions',
+        {
+          'amount': amount,
+          'payment_date': paymentDate.trim(),
+          'method': method.trim(),
+          'notes': notes.trim(),
+        },
         where: 'id = ?',
         whereArgs: [paymentId],
       );
@@ -1569,6 +1626,7 @@ class MusicAcademyRepository {
         'amount': amount,
         'expense_date': date,
         'modality': Modality.academia.name,
+        'payment_method': paymentMethod,
       });
 
       final advanceId = await txn.insert('teacher_advances', {
@@ -1705,6 +1763,7 @@ class MusicAcademyRepository {
     required String description,
     required double amount,
     required Modality modality,
+    String paymentMethod = 'Efectivo',
     String? expenseDate,
   }) async {
     final db = await _databaseService.database;
@@ -1714,12 +1773,186 @@ class MusicAcademyRepository {
       'amount': amount,
       'expense_date': expenseDate ?? todayIso(),
       'modality': modality.name,
+      'payment_method': paymentMethod.trim().isNotEmpty
+          ? paymentMethod.trim()
+          : 'Efectivo',
     });
+  }
+
+  Future<void> updateExpense({
+    required int expenseId,
+    required String category,
+    required String description,
+    required double amount,
+    required Modality modality,
+    required String expenseDate,
+    required String paymentMethod,
+  }) async {
+    final db = await _databaseService.database;
+    await db.update(
+      'expenses',
+      {
+        'category': category.trim(),
+        'description': description.trim(),
+        'amount': amount,
+        'expense_date': expenseDate.trim(),
+        'modality': modality.name,
+        'payment_method': paymentMethod.trim().isNotEmpty
+            ? paymentMethod.trim()
+            : 'Efectivo',
+      },
+      where: 'id = ?',
+      whereArgs: [expenseId],
+    );
   }
 
   Future<void> deleteExpense(int expenseId) async {
     final db = await _databaseService.database;
     await db.delete('expenses', where: 'id = ?', whereArgs: [expenseId]);
+  }
+
+  Future<List<ExtraIncome>> getExtraIncomes() async {
+    final db = await _databaseService.database;
+    final rows = await db.query(
+      'extra_incomes',
+      orderBy: 'income_date DESC, id DESC',
+    );
+    return rows.map(ExtraIncome.fromMap).toList();
+  }
+
+  Future<int> addExtraIncome({
+    required String category,
+    required String description,
+    required double amount,
+    required Modality modality,
+    String paymentMethod = 'Nequi',
+    String? incomeDate,
+  }) async {
+    final db = await _databaseService.database;
+    return db.insert('extra_incomes', {
+      'category': category.trim(),
+      'description': description.trim(),
+      'amount': amount,
+      'income_date': incomeDate ?? todayIso(),
+      'modality': modality.name,
+      'payment_method': paymentMethod.trim().isNotEmpty
+          ? paymentMethod.trim()
+          : 'Nequi',
+    });
+  }
+
+  Future<void> updateExtraIncome({
+    required int incomeId,
+    required String category,
+    required String description,
+    required double amount,
+    required Modality modality,
+    required String paymentMethod,
+    required String incomeDate,
+  }) async {
+    final db = await _databaseService.database;
+    await db.update(
+      'extra_incomes',
+      {
+        'category': category.trim(),
+        'description': description.trim(),
+        'amount': amount,
+        'income_date': incomeDate.trim(),
+        'modality': modality.name,
+        'payment_method': paymentMethod.trim().isNotEmpty
+            ? paymentMethod.trim()
+            : 'Nequi',
+      },
+      where: 'id = ?',
+      whereArgs: [incomeId],
+    );
+  }
+
+  Future<void> deleteExtraIncome(int incomeId) async {
+    final db = await _databaseService.database;
+    await db.delete('extra_incomes', where: 'id = ?', whereArgs: [incomeId]);
+  }
+
+  Future<List<FinanceCategory>> getFinanceCategories() async {
+    final db = await _databaseService.database;
+    final rows = await db.query(
+      'finance_categories',
+      orderBy: 'type ASC, is_default DESC, name ASC',
+    );
+    return rows.map(FinanceCategory.fromMap).toList();
+  }
+
+  Future<int> saveFinanceCategory({
+    int? id,
+    required String type,
+    required String name,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 0;
+    final db = await _databaseService.database;
+
+    if (id != null) {
+      return db.transaction((txn) async {
+        final existing = await txn.query(
+          'finance_categories',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existing.isEmpty) return id;
+        final oldName = existing.first['name'] as String? ?? '';
+        final catType = existing.first['type'] as String? ?? type;
+        await txn.update(
+          'finance_categories',
+          {'name': trimmed},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (oldName.isNotEmpty && oldName != trimmed) {
+          if (catType == 'income') {
+            await txn.update(
+              'extra_incomes',
+              {'category': trimmed},
+              where: 'category = ?',
+              whereArgs: [oldName],
+            );
+          } else {
+            await txn.update(
+              'expenses',
+              {'category': trimmed},
+              where: 'category = ?',
+              whereArgs: [oldName],
+            );
+          }
+        }
+        return id;
+      });
+    }
+
+    final duplicate = await db.query(
+      'finance_categories',
+      where: 'type = ? AND LOWER(name) = LOWER(?)',
+      whereArgs: [type, trimmed],
+      limit: 1,
+    );
+    if (duplicate.isNotEmpty) {
+      return (duplicate.first['id'] as num).toInt();
+    }
+
+    return db.insert('finance_categories', {
+      'type': type,
+      'name': trimmed,
+      'is_default': 0,
+    });
+  }
+
+  Future<void> deleteFinanceCategory(int categoryId) async {
+    final db = await _databaseService.database;
+    await db.delete(
+      'finance_categories',
+      where: 'id = ?',
+      whereArgs: [categoryId],
+    );
   }
 
   Future<FinancialSummary> getFinancialSummary({String? periodMonth}) async {
@@ -1748,6 +1981,29 @@ class MusicAcademyRepository {
         academiaIncome += amt;
       }
     }
+
+    final extraIncomeRows = await db.rawQuery('''
+      SELECT
+        modality,
+        COALESCE(SUM(amount), 0) AS total_extra
+      FROM extra_incomes
+      ${hasMonth ? 'WHERE substr(income_date, 1, 7) = ?' : ''}
+      GROUP BY modality
+    ''', monthArg);
+
+    double academiaExtraIncome = 0;
+    double particularExtraIncome = 0;
+    for (final row in extraIncomeRows) {
+      final mod = row['modality'] as String?;
+      final amt = (row['total_extra'] as num?)?.toDouble() ?? 0.0;
+      if (mod == 'particular') {
+        particularExtraIncome += amt;
+      } else {
+        academiaExtraIncome += amt;
+      }
+    }
+    academiaIncome += academiaExtraIncome;
+    particularIncome += particularExtraIncome;
 
     final receivableRows = await db.rawQuery('''
       SELECT
@@ -1809,6 +2065,8 @@ class MusicAcademyRepository {
       academiaExpenses: academiaExpenses,
       particularExpenses: particularExpenses,
       unpaidTeachersTotal: unpaidTeachersTotal,
+      academiaExtraIncome: academiaExtraIncome,
+      particularExtraIncome: particularExtraIncome,
     );
   }
 
@@ -1828,17 +2086,32 @@ class MusicAcademyRepository {
       FROM payment_transactions
       GROUP BY ym
     ''');
+    final extraIncomeRows = await db.rawQuery('''
+      SELECT substr(income_date, 1, 7) AS ym, COALESCE(SUM(amount), 0) AS total
+      FROM extra_incomes
+      GROUP BY ym
+    ''');
     final expenseRows = await db.rawQuery('''
       SELECT substr(expense_date, 1, 7) AS ym, COALESCE(SUM(amount), 0) AS total
       FROM expenses
       GROUP BY ym
     ''');
 
-    final incomeMap = <String, double>{
-      for (final r in incomeRows)
-        if (r['ym'] is String)
-          r['ym'] as String: (r['total'] as num?)?.toDouble() ?? 0.0,
-    };
+    final incomeMap = <String, double>{};
+    for (final r in incomeRows) {
+      final ym = r['ym'];
+      if (ym is String) {
+        incomeMap[ym] =
+            (incomeMap[ym] ?? 0.0) + ((r['total'] as num?)?.toDouble() ?? 0.0);
+      }
+    }
+    for (final r in extraIncomeRows) {
+      final ym = r['ym'];
+      if (ym is String) {
+        incomeMap[ym] =
+            (incomeMap[ym] ?? 0.0) + ((r['total'] as num?)?.toDouble() ?? 0.0);
+      }
+    }
     final expenseMap = <String, double>{
       for (final r in expenseRows)
         if (r['ym'] is String)

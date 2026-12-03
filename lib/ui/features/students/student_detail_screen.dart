@@ -614,6 +614,21 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   if (student != null)
                     IconButton(
                       visualDensity: VisualDensity.compact,
+                      tooltip: 'Editar pago',
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: () async {
+                        await ActionModals.showRecordPaymentModal(
+                          context,
+                          viewModel: widget.viewModel,
+                          student: student,
+                          existingPayment: payment,
+                        );
+                        await _loadDetails();
+                      },
+                    ),
+                  if (student != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
                       tooltip: 'Enviar recibo por WhatsApp',
                       icon: const WhatsAppBrandIcon(size: 18),
                       onPressed:

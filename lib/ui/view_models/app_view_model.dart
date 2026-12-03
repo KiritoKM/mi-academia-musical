@@ -88,8 +88,198 @@ class AppViewModel extends ChangeNotifier {
   List<Expense> _expenses = const [];
   List<Expense> get expenses => _expenses;
 
+  List<ExtraIncome> _extraIncomes = const [];
+  List<ExtraIncome> get extraIncomes => _extraIncomes;
+
+  List<FinanceCategory> _financeCategories = const [];
+  List<FinanceCategory> get financeCategories => _financeCategories;
+
+  List<FinanceCategory> get incomeCategories =>
+      _financeCategories.where((c) => c.isIncome).toList();
+
+  List<FinanceCategory> get expenseCategories =>
+      _financeCategories.where((c) => c.isExpense).toList();
+
   List<PaymentTransaction> _allPayments = const [];
   List<PaymentTransaction> get allPayments => _allPayments;
+
+  List<PaymentTransaction> get filteredFinancePayments {
+    final m = _financeMonthFilter;
+    if (m == null || m.isEmpty) return _allPayments;
+    return _allPayments.where((p) => p.paymentDate.startsWith(m)).toList();
+  }
+
+  List<ExtraIncome> get filteredExtraIncomes {
+    final m = _financeMonthFilter;
+    if (m == null || m.isEmpty) return _extraIncomes;
+    return _extraIncomes.where((e) => e.incomeDate.startsWith(m)).toList();
+  }
+
+  List<Expense> get filteredExpenses {
+    final m = _financeMonthFilter;
+    if (m == null || m.isEmpty) return _expenses;
+    return _expenses.where((e) => e.expenseDate.startsWith(m)).toList();
+  }
+
+  List<UnifiedFinanceMovement> get unifiedFinanceMovements {
+    final items = <UnifiedFinanceMovement>[
+      for (final p in filteredFinancePayments)
+        UnifiedFinanceMovement(
+          id: p.id,
+          kind: FinanceMovementKind.studentPayment,
+          date: p.paymentDate,
+          title: p.studentName ?? 'Estudiante',
+          subtitle: p.notes.isNotEmpty ? p.notes : 'Pago / Abono de clase',
+          category: 'Clases / Mensualidades',
+          paymentMethod: p.method,
+          amount: p.amount,
+          modality: p.modality,
+          studentPayment: p,
+        ),
+      for (final inc in filteredExtraIncomes)
+        UnifiedFinanceMovement(
+          id: inc.id,
+          kind: FinanceMovementKind.extraIncome,
+          date: inc.incomeDate,
+          title: inc.category,
+          subtitle: inc.description,
+          category: inc.category,
+          paymentMethod: inc.paymentMethod,
+          amount: inc.amount,
+          modality: inc.modality,
+          extraIncome: inc,
+        ),
+      for (final exp in filteredExpenses)
+        UnifiedFinanceMovement(
+          id: exp.id,
+          kind: FinanceMovementKind.expense,
+          date: exp.expenseDate,
+          title: exp.category,
+          subtitle: exp.description,
+          category: exp.category,
+          paymentMethod: exp.paymentMethod,
+          amount: exp.amount,
+          modality: exp.modality,
+          expense: exp,
+        ),
+    ];
+
+    items.sort((a, b) {
+      final dateCmp = b.date.compareTo(a.date);
+      if (dateCmp != 0) return dateCmp;
+      return b.id.compareTo(a.id);
+    });
+    return items;
+  }
+
+  List<CategoryBreakdownItem> get expenseCategoryBreakdown {
+    final map = <String, ({double amount, int count})>{};
+    double total = 0;
+    for (final e in filteredExpenses) {
+      total += e.amount;
+      final prev = map[e.category];
+      map[e.category] = (
+        amount: (prev?.amount ?? 0.0) + e.amount,
+        count: (prev?.count ?? 0) + 1,
+      );
+    }
+    if (total <= 0) return const [];
+    final list =
+        map.entries
+            .map(
+              (entry) => CategoryBreakdownItem(
+                category: entry.key,
+                amount: entry.value.amount,
+                percentage: (entry.value.amount / total) * 100.0,
+                count: entry.value.count,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.amount.compareTo(a.amount));
+    return list;
+  }
+
+  List<CategoryBreakdownItem> get incomeCategoryBreakdown {
+    final map = <String, ({double amount, int count})>{};
+    double total = 0;
+    for (final p in filteredFinancePayments) {
+      total += p.amount;
+      const key = 'Clases / Mensualidades';
+      final prev = map[key];
+      map[key] = (
+        amount: (prev?.amount ?? 0.0) + p.amount,
+        count: (prev?.count ?? 0) + 1,
+      );
+    }
+    for (final inc in filteredExtraIncomes) {
+      total += inc.amount;
+      final prev = map[inc.category];
+      map[inc.category] = (
+        amount: (prev?.amount ?? 0.0) + inc.amount,
+        count: (prev?.count ?? 0) + 1,
+      );
+    }
+    if (total <= 0) return const [];
+    final list =
+        map.entries
+            .map(
+              (entry) => CategoryBreakdownItem(
+                category: entry.key,
+                amount: entry.value.amount,
+                percentage: (entry.value.amount / total) * 100.0,
+                count: entry.value.count,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.amount.compareTo(a.amount));
+    return list;
+  }
+
+  List<PaymentMethodBalance> get paymentMethodBalances {
+    final map = <String, ({double income, double expenses})>{};
+    void addIncome(String rawMethod, double amount) {
+      final method = rawMethod.trim().isEmpty ? 'Otro' : rawMethod.trim();
+      final prev = map[method];
+      map[method] = (
+        income: (prev?.income ?? 0.0) + amount,
+        expenses: prev?.expenses ?? 0.0,
+      );
+    }
+
+    void addExpense(String rawMethod, double amount) {
+      final method = rawMethod.trim().isEmpty ? 'Efectivo' : rawMethod.trim();
+      final prev = map[method];
+      map[method] = (
+        income: prev?.income ?? 0.0,
+        expenses: (prev?.expenses ?? 0.0) + amount,
+      );
+    }
+
+    for (final p in filteredFinancePayments) {
+      addIncome(p.method, p.amount);
+    }
+    for (final inc in filteredExtraIncomes) {
+      addIncome(inc.paymentMethod, inc.amount);
+    }
+    for (final exp in filteredExpenses) {
+      addExpense(exp.paymentMethod, exp.amount);
+    }
+
+    final list =
+        map.entries
+            .map(
+              (e) => PaymentMethodBalance(
+                method: e.key,
+                income: e.value.income,
+                expenses: e.value.expenses,
+              ),
+            )
+            .toList()
+          ..sort(
+            (a, b) => (b.income + b.expenses).compareTo(a.income + a.expenses),
+          );
+    return list;
+  }
 
   List<ClassSession> _recentSessions = const [];
   List<ClassSession> get recentSessions => _recentSessions;
@@ -467,6 +657,8 @@ class AppViewModel extends ChangeNotifier {
           months: 6,
           anchorMonth: _selectedPeriodMonth,
         ),
+        _repository.getExtraIncomes(),
+        _repository.getFinanceCategories(),
       ]);
 
       _settings = results[0] as AcademySettings;
@@ -483,6 +675,8 @@ class AppViewModel extends ChangeNotifier {
       _financialSummary = results[8] as FinancialSummary;
       _selectedMonthCycles = results[9] as List<BillingCycle>;
       _monthlyFinanceSeries = results[10] as List<MonthlyFinancePoint>;
+      _extraIncomes = results[11] as List<ExtraIncome>;
+      _financeCategories = results[12] as List<FinanceCategory>;
       _invalidateDerivedCaches();
     } finally {
       _initialLoadCompleted = true;
@@ -563,6 +757,8 @@ class AppViewModel extends ChangeNotifier {
     instruments,
     bool isScholarship = false,
     double scholarshipPercent = 0.0,
+    ScholarshipType scholarshipType = ScholarshipType.percent,
+    double? scholarshipValue,
     String scholarshipReason = '',
     String? initialPeriodMonth,
     String? initialStartDate,
@@ -603,6 +799,8 @@ class AppViewModel extends ChangeNotifier {
       instruments: instruments,
       isScholarship: isScholarship,
       scholarshipPercent: scholarshipPercent,
+      scholarshipType: scholarshipType,
+      scholarshipValue: scholarshipValue,
       scholarshipReason: scholarshipReason,
       initialPeriodMonth: initialPeriodMonth,
       initialStartDate: initialStartDate,
@@ -633,6 +831,8 @@ class AppViewModel extends ChangeNotifier {
     instruments,
     bool isScholarship = false,
     double scholarshipPercent = 0.0,
+    ScholarshipType scholarshipType = ScholarshipType.percent,
+    double? scholarshipValue,
     String scholarshipReason = '',
   }) async {
     await _repository.updateStudent(
@@ -653,6 +853,8 @@ class AppViewModel extends ChangeNotifier {
       instruments: instruments,
       isScholarship: isScholarship,
       scholarshipPercent: scholarshipPercent,
+      scholarshipType: scholarshipType,
+      scholarshipValue: scholarshipValue,
       scholarshipReason: scholarshipReason,
     );
     await loadAll();
@@ -957,6 +1159,7 @@ class AppViewModel extends ChangeNotifier {
     required String description,
     required double amount,
     required Modality modality,
+    String paymentMethod = 'Efectivo',
     String? expenseDate,
   }) async {
     await _repository.addExpense(
@@ -964,13 +1167,118 @@ class AppViewModel extends ChangeNotifier {
       description: description,
       amount: amount,
       modality: modality,
+      paymentMethod: paymentMethod,
       expenseDate: expenseDate,
+    );
+    await loadAll();
+  }
+
+  Future<void> updateExpense({
+    required int expenseId,
+    required String category,
+    required String description,
+    required double amount,
+    required Modality modality,
+    required String expenseDate,
+    required String paymentMethod,
+  }) async {
+    await _repository.updateExpense(
+      expenseId: expenseId,
+      category: category,
+      description: description,
+      amount: amount,
+      modality: modality,
+      expenseDate: expenseDate,
+      paymentMethod: paymentMethod,
     );
     await loadAll();
   }
 
   Future<void> deleteExpense(int expenseId) async {
     await _repository.deleteExpense(expenseId);
+    await loadAll();
+  }
+
+  Future<void> addExtraIncome({
+    required String category,
+    required String description,
+    required double amount,
+    required Modality modality,
+    String paymentMethod = 'Nequi',
+    String? incomeDate,
+  }) async {
+    await _repository.addExtraIncome(
+      category: category,
+      description: description,
+      amount: amount,
+      modality: modality,
+      paymentMethod: paymentMethod,
+      incomeDate: incomeDate,
+    );
+    await loadAll();
+  }
+
+  Future<void> updateExtraIncome({
+    required int incomeId,
+    required String category,
+    required String description,
+    required double amount,
+    required Modality modality,
+    required String paymentMethod,
+    required String incomeDate,
+  }) async {
+    await _repository.updateExtraIncome(
+      incomeId: incomeId,
+      category: category,
+      description: description,
+      amount: amount,
+      modality: modality,
+      paymentMethod: paymentMethod,
+      incomeDate: incomeDate,
+    );
+    await loadAll();
+  }
+
+  Future<void> deleteExtraIncome(int incomeId) async {
+    await _repository.deleteExtraIncome(incomeId);
+    await loadAll();
+  }
+
+  Future<void> updatePayment({
+    required int paymentId,
+    required int cycleId,
+    required double amount,
+    required String paymentDate,
+    required String method,
+    required String notes,
+  }) async {
+    await _repository.updatePayment(
+      paymentId: paymentId,
+      cycleId: cycleId,
+      amount: amount,
+      paymentDate: paymentDate,
+      method: method,
+      notes: notes,
+    );
+    await loadAll();
+  }
+
+  Future<int> saveFinanceCategory({
+    int? id,
+    required String type,
+    required String name,
+  }) async {
+    final categoryId = await _repository.saveFinanceCategory(
+      id: id,
+      type: type,
+      name: name,
+    );
+    await loadAll();
+    return categoryId;
+  }
+
+  Future<void> deleteFinanceCategory(int categoryId) async {
+    await _repository.deleteFinanceCategory(categoryId);
     await loadAll();
   }
 

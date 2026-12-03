@@ -62,6 +62,7 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
   late final Set<String> selectedInstruments;
   late final Map<String, int> teacherByInstrument;
   late bool isScholarship;
+  late ScholarshipType scholarshipType;
   late Modality selectedModality;
   late BillingType selectedBillingType;
   late int selectedTeacherId;
@@ -71,6 +72,35 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
   Student? get existingStudent => widget.existingStudent;
 
   void setModalState(VoidCallback fn) => setState(fn);
+
+  String _formatEditableValue(ScholarshipType type, double value) {
+    if (type == ScholarshipType.percent) {
+      if ((value - value.roundToDouble()).abs() < 0.005) {
+        return value.round().toString();
+      }
+      return value
+          .toStringAsFixed(2)
+          .replaceFirst(RegExp(r'\.?0+$'), '');
+    }
+    return value.round().toString();
+  }
+
+  double _currentScholarshipValue() {
+    final parsed = ScholarshipCalculator.parseDecimalInput(
+      scholarshipPercentController.text,
+    );
+    return (parsed ?? 0.0).clamp(0.0, double.infinity).toDouble();
+  }
+
+  double _currentNetPrice() {
+    final base = double.tryParse(priceController.text.trim()) ?? 0.0;
+    return ScholarshipCalculator.computeNetPrice(
+      basePrice: base,
+      isScholarship: isScholarship,
+      type: scholarshipType,
+      value: _currentScholarshipValue(),
+    );
+  }
 
   @override
   void initState() {
@@ -143,10 +173,15 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
     };
 
     isScholarship = existingStudent?.isScholarship ?? false;
+    scholarshipType =
+        existingStudent?.scholarshipType ?? ScholarshipType.percent;
     scholarshipPercentController = TextEditingController(
       text:
           existingStudent != null && existingStudent!.isScholarship
-              ? existingStudent!.scholarshipPercent.round().toString()
+              ? _formatEditableValue(
+                scholarshipType,
+                existingStudent!.scholarshipValue,
+              )
               : '100',
     );
     scholarshipReasonController = TextEditingController(
@@ -242,13 +277,22 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                             )
                             .toList();
                     final summaryInst = selectedInstruments.join(' + ');
+                    final schValue =
+                        isScholarship ? _currentScholarshipValue() : 0.0;
+                    final net = ScholarshipCalculator.computeNetPrice(
+                      basePrice: price,
+                      isScholarship: isScholarship,
+                      type: scholarshipType,
+                      value: schValue,
+                    );
                     final pct =
                         isScholarship
-                            ? (double.tryParse(
-                                      scholarshipPercentController.text.trim(),
-                                    ) ??
-                                    100.0)
-                                .clamp(0.0, 100.0)
+                            ? (scholarshipType == ScholarshipType.percent
+                                ? schValue.clamp(0.0, 100.0)
+                                : ScholarshipCalculator.computeEffectivePercent(
+                                  basePrice: price,
+                                  netPrice: net,
+                                ))
                             : 0.0;
 
                     if (isEditing) {
@@ -270,6 +314,8 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                         instruments: resolvedInstruments,
                         isScholarship: isScholarship,
                         scholarshipPercent: pct,
+                        scholarshipType: scholarshipType,
+                        scholarshipValue: schValue,
                         scholarshipReason: scholarshipReasonController.text,
                       );
                     } else {
@@ -327,6 +373,8 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                         instruments: resolvedInstruments,
                         isScholarship: isScholarship,
                         scholarshipPercent: pct,
+                        scholarshipType: scholarshipType,
+                        scholarshipValue: schValue,
                         scholarshipReason: scholarshipReasonController.text,
                         existingScheduleIds:
                             addInitialSchedule
@@ -695,78 +743,217 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                             },
                           ),
                           if (isScholarship) ...[
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children:
-                                  const ['100', '75', '50', '25'].map((pct) {
-                                    return ChoiceChip(
-                                      visualDensity: VisualDensity.compact,
-                                      label: Text('$pct%'),
-                                      selected:
-                                          scholarshipPercentController.text
-                                              .trim() ==
-                                          pct,
-                                      onSelected: (_) {
-                                        setModalState(() {
-                                          scholarshipPercentController.text =
-                                              pct;
-                                        });
-                                      },
-                                    );
-                                  }).toList(),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: scholarshipPercentController,
-                                    onChanged: (_) => setModalState(() {}),
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    decoration: const InputDecoration(
-                                      labelText: '% Beca',
-                                      suffixText: '%',
-                                      isDense: true,
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<ScholarshipType>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(
+                                    value: ScholarshipType.fixedPrice,
+                                    label: Text(
+                                      'Tarifa',
+                                      style: TextStyle(fontSize: 11.5),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    () {
+                                  ButtonSegment(
+                                    value: ScholarshipType.fixedDiscount,
+                                    label: Text(
+                                      'Desc. COP',
+                                      style: TextStyle(fontSize: 11.5),
+                                    ),
+                                  ),
+                                  ButtonSegment(
+                                    value: ScholarshipType.percent,
+                                    label: Text(
+                                      'Porcentaje %',
+                                      style: TextStyle(fontSize: 11.5),
+                                    ),
+                                  ),
+                                ],
+                                selected: {scholarshipType},
+                                onSelectionChanged: (val) {
+                                  final nextType = val.first;
+                                  if (nextType == scholarshipType) return;
+                                  final base =
+                                      double.tryParse(
+                                        priceController.text.trim(),
+                                      ) ??
+                                      0.0;
+                                  final currentNet = _currentNetPrice();
+                                  double nextVal;
+                                  switch (nextType) {
+                                    case ScholarshipType.fixedPrice:
+                                      nextVal = currentNet;
+                                    case ScholarshipType.fixedDiscount:
+                                      nextVal =
+                                          (base - currentNet).clamp(0.0, base);
+                                    case ScholarshipType.percent:
+                                      nextVal =
+                                          ScholarshipCalculator
+                                              .computeEffectivePercent(
+                                            basePrice: base,
+                                            netPrice: currentNet,
+                                          );
+                                  }
+                                  setModalState(() {
+                                    scholarshipType = nextType;
+                                    scholarshipPercentController.text =
+                                        _formatEditableValue(nextType, nextVal);
+                                  });
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            if (scholarshipType == ScholarshipType.percent)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children:
+                                    const ['100', '75', '50', '25'].map((pct) {
+                                      return ChoiceChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text('$pct%'),
+                                        selected:
+                                            scholarshipPercentController.text
+                                                .trim() ==
+                                            pct,
+                                        onSelected: (_) {
+                                          setModalState(() {
+                                            scholarshipPercentController.text =
+                                                pct;
+                                          });
+                                        },
+                                      );
+                                    }).toList(),
+                              )
+                            else if (scholarshipType ==
+                                ScholarshipType.fixedPrice)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  ActionChip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: const Text('Gratis (\$ 0)'),
+                                    onPressed: () {
+                                      setModalState(() {
+                                        scholarshipPercentController.text = '0';
+                                      });
+                                    },
+                                  ),
+                                  ActionChip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: const Text('Mitad (50%)'),
+                                    onPressed: () {
                                       final base =
                                           double.tryParse(
                                             priceController.text.trim(),
                                           ) ??
                                           0.0;
-                                      final pct =
-                                          (double.tryParse(
-                                                    scholarshipPercentController
-                                                        .text
-                                                        .trim(),
-                                                  ) ??
-                                                  0.0)
-                                              .clamp(0.0, 100.0);
-                                      final net =
-                                          (base * (1.0 - pct / 100.0))
-                                              .roundToDouble();
-                                      return 'Neto: ${CopFormatter.format(net)}';
-                                    }(),
+                                      setModalState(() {
+                                        scholarshipPercentController.text =
+                                            (base / 2).round().toString();
+                                      });
+                                    },
+                                  ),
+                                ],
+                              )
+                            else
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children:
+                                    const [20000, 30000, 50000].map((disc) {
+                                      return ActionChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(
+                                          '-${CopFormatter.format(disc)}',
+                                        ),
+                                        onPressed: () {
+                                          setModalState(() {
+                                            scholarshipPercentController.text =
+                                                disc.toString();
+                                          });
+                                        },
+                                      );
+                                    }).toList(),
+                              ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: scholarshipPercentController,
+                              onChanged: (_) => setModalState(() {}),
+                              keyboardType:
+                                  scholarshipType == ScholarshipType.percent
+                                      ? const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      )
+                                      : TextInputType.number,
+                              inputFormatters: [
+                                if (scholarshipType == ScholarshipType.percent)
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'^\d{0,3}([.,]\d{0,2})?$'),
+                                  )
+                                else
+                                  FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: InputDecoration(
+                                labelText: switch (scholarshipType) {
+                                  ScholarshipType.fixedPrice =>
+                                    'Valor final que paga (COP)',
+                                  ScholarshipType.fixedDiscount =>
+                                    'Descuento fijo (COP)',
+                                  ScholarshipType.percent =>
+                                    '% Beca (acepta decimales, ej. 18.5)',
+                                },
+                                prefixText:
+                                    scholarshipType == ScholarshipType.percent
+                                        ? null
+                                        : r'$ ',
+                                suffixText:
+                                    scholarshipType == ScholarshipType.percent
+                                        ? '%'
+                                        : null,
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Builder(
+                              builder: (_) {
+                                final base =
+                                    double.tryParse(
+                                      priceController.text.trim(),
+                                    ) ??
+                                    0.0;
+                                final net = _currentNetPrice();
+                                final discount = (base - net).clamp(0.0, base);
+                                final effPct =
+                                    ScholarshipCalculator.computeEffectivePercent(
+                                      basePrice: base,
+                                      netPrice: net,
+                                    );
+                                return Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cs.primary.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'Base ${CopFormatter.format(base)} • Desc. -${CopFormatter.format(discount)} '
+                                    '(${ScholarshipCalculator.formatPercent(effPct)}) → Paga: ${CopFormatter.format(net)}',
                                     style: AppTheme.tabular(
                                       TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
                                         color: cs.primary,
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 8),
                             Wrap(
@@ -826,7 +1013,7 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                           onPressed: () {
                             setModalState(() {
                               initialPaymentController.text =
-                                  priceController.text;
+                                  _currentNetPrice().round().toString();
                             });
                           },
                           child: const Text('Pagó todo'),

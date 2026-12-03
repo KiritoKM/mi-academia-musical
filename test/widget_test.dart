@@ -433,7 +433,7 @@ void main() {
 
         await updateVm.initializeAndCheckSilently();
         expect(updateVm.currentPatchNumber, 2);
-        expect(updateVm.versionLabel, 'v1.3.0 • Parche #2');
+        expect(updateVm.versionLabel, 'v1.4.0 • Parche #2');
         expect(updateVm.state, AppUpdateState.available);
         expect(updateVm.shouldShowBanner, isTrue);
 
@@ -507,7 +507,7 @@ void main() {
           find.text('Actualizaciones Remotas (Shorebird)'),
           findsOneWidget,
         );
-        expect(find.text('v1.3.0 • Parche #1'), findsOneWidget);
+        expect(find.text('v1.4.0 • Parche #1'), findsOneWidget);
       },
     );
 
@@ -1250,6 +1250,7 @@ void main() {
         );
 
         await DatabaseService.upgradeSchemaToV4(v3Db);
+        await DatabaseService.upgradeSchemaToV5(v3Db);
         final migratedRepo = MusicAcademyRepository(
           databaseService: DatabaseService(injectedDatabase: v3Db),
         );
@@ -1545,6 +1546,369 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text('Exportar Cierre del Mes'), findsOneWidget);
+      },
+    );
+
+    test('Becas exactas en 3 modos: Tarifa pactada, Descuento COP y Porcentaje decimal', () async {
+      final db = await createTestDb(seedDemoData: false);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      // 1. Tarifa pactada exacta: base $110.000 -> paga $90.000 (18.18%)
+      final sFixedId = await vm.createStudent(
+        fullName: 'Beca Tarifa Exacta',
+        phone: '3001112200',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Guitarra',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 110000,
+        generalNotes: '',
+        initialCycleTitle: 'Mensualidad',
+        isScholarship: true,
+        scholarshipType: ScholarshipType.fixedPrice,
+        scholarshipValue: 90000,
+        initialPaymentAmount: 90000,
+        initialPaymentMethod: 'Nequi',
+      );
+      final sFixed = vm.findStudentById(sFixedId)!;
+      expect(sFixed.netDefaultPrice, 90000);
+      expect(sFixed.effectiveScholarshipPercent, 18.18);
+      expect(sFixed.balanceDue, 0);
+      expect(sFixed.paymentStatus, PaymentStatus.alDia);
+      expect(sFixed.scholarshipBadgeLabel, contains('90.000'));
+
+      // 2. Descuento fijo en COP: base $160.000 - $25.000 = $135.000
+      final sDiscId = await vm.createStudent(
+        fullName: 'Beca Descuento Fijo',
+        phone: '3001112201',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Piano / Teclado',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 160000,
+        generalNotes: '',
+        initialCycleTitle: 'Mensualidad',
+        isScholarship: true,
+        scholarshipType: ScholarshipType.fixedDiscount,
+        scholarshipValue: 25000,
+      );
+      final sDisc = vm.findStudentById(sDiscId)!;
+      expect(sDisc.netDefaultPrice, 135000);
+      expect(sDisc.scholarshipBadgeLabel, contains('25.000'));
+
+      // 3. Porcentaje con decimales: 18.5% de $160.000 = $130.400
+      final sPctId = await vm.createStudent(
+        fullName: 'Beca Decimal',
+        phone: '3001112202',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Batería',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 160000,
+        generalNotes: '',
+        initialCycleTitle: 'Mensualidad',
+        isScholarship: true,
+        scholarshipType: ScholarshipType.percent,
+        scholarshipValue: 18.5,
+      );
+      final sPct = vm.findStudentById(sPctId)!;
+      expect(sPct.netDefaultPrice, 130400);
+      expect(sPct.scholarshipBadgeLabel, 'Beca 18.5%');
+    });
+
+    test('Migración SQLite v4 a v5 preserva becas y gastos y siembra categorías', () async {
+      final v4Db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: 4,
+          singleInstance: false,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE students (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                guardian_name TEXT NOT NULL,
+                guardian_phone TEXT NOT NULL,
+                modality TEXT NOT NULL,
+                instrument TEXT NOT NULL,
+                teacher_id INTEGER NOT NULL,
+                default_billing_type TEXT NOT NULL,
+                default_pack_size INTEGER NOT NULL DEFAULT 4,
+                default_price REAL NOT NULL DEFAULT 0,
+                custom_teacher_rate REAL,
+                general_notes TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                is_scholarship INTEGER NOT NULL DEFAULT 0,
+                scholarship_percent REAL NOT NULL DEFAULT 0,
+                scholarship_reason TEXT NOT NULL DEFAULT ''
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE expenses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                description TEXT NOT NULL,
+                amount REAL NOT NULL,
+                expense_date TEXT NOT NULL,
+                modality TEXT NOT NULL
+              )
+            ''');
+            await db.insert('students', {
+              'full_name': 'Alumno V4',
+              'phone': '3000000000',
+              'guardian_name': '',
+              'guardian_phone': '',
+              'modality': 'academia',
+              'instrument': 'Guitarra',
+              'teacher_id': 1,
+              'default_billing_type': 'pack',
+              'default_pack_size': 4,
+              'default_price': 160000,
+              'general_notes': '',
+              'is_active': 1,
+              'created_at': '2026-10-01',
+              'is_scholarship': 1,
+              'scholarship_percent': 25,
+              'scholarship_reason': 'Talento',
+            });
+            await db.insert('expenses', {
+              'category': 'Arriendo',
+              'description': 'Local',
+              'amount': 500000,
+              'expense_date': '2026-10-05',
+              'modality': 'academia',
+            });
+          },
+        ),
+      );
+
+      await DatabaseService.upgradeSchemaToV5(v4Db);
+
+      final students = await v4Db.query('students');
+      expect(students.first['scholarship_type'], 'percent');
+      expect((students.first['scholarship_value'] as num).toDouble(), 25.0);
+
+      final expenses = await v4Db.query('expenses');
+      expect(expenses.first['payment_method'], 'Efectivo');
+
+      final categories = await v4Db.query('finance_categories');
+      expect(categories.length, greaterThanOrEqualTo(14));
+
+      await v4Db.close();
+    });
+
+    test('Finanzas CRUD: categorías personalizadas, ingresos extra, edición de gastos y pagos', () async {
+      final db = await createTestDb(seedDemoData: false);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      // 1. Crear y renombrar categoría de ingreso extra
+      final catId = await vm.saveFinanceCategory(
+        type: 'income',
+        name: 'Venta de Partituras',
+      );
+      expect(
+        vm.incomeCategories.any((c) => c.name == 'Venta de Partituras'),
+        isTrue,
+      );
+
+      final today = PeriodHelper.currentMonthIso();
+      await vm.addExtraIncome(
+        category: 'Venta de Partituras',
+        description: 'Libro método piano',
+        amount: 45000,
+        modality: Modality.academia,
+        paymentMethod: 'Nequi',
+        incomeDate: '$today-10',
+      );
+      expect(vm.extraIncomes.length, 1);
+      expect(vm.financialSummary.totalExtraIncome, 45000);
+
+      // Renombrar categoría en cascada
+      await vm.saveFinanceCategory(
+        id: catId,
+        type: 'income',
+        name: 'Libros y Partituras',
+      );
+      expect(vm.extraIncomes.first.category, 'Libros y Partituras');
+
+      // Editar ingreso extra
+      await vm.updateExtraIncome(
+        incomeId: vm.extraIncomes.first.id,
+        category: 'Libros y Partituras',
+        description: '2 libros piano',
+        amount: 90000,
+        modality: Modality.particular,
+        paymentMethod: 'Efectivo',
+        incomeDate: '$today-12',
+      );
+      expect(vm.extraIncomes.first.amount, 90000);
+      expect(vm.financialSummary.particularExtraIncome, 90000);
+
+      // 2. Crear y editar gasto
+      await vm.addExpense(
+        category: 'Arriendo',
+        description: 'Salón principal',
+        amount: 200000,
+        modality: Modality.academia,
+        paymentMethod: 'Transferencia',
+        expenseDate: '$today-05',
+      );
+      await vm.updateExpense(
+        expenseId: vm.expenses.first.id,
+        category: 'Arriendo',
+        description: 'Salón principal ajustado',
+        amount: 220000,
+        modality: Modality.academia,
+        paymentMethod: 'Nequi',
+        expenseDate: '$today-06',
+      );
+      expect(vm.expenses.first.amount, 220000);
+      expect(vm.expenses.first.paymentMethod, 'Nequi');
+
+      // 3. Crear estudiante, abonar y editar pago recalculando saldo
+      final stId = await vm.createStudent(
+        fullName: 'Carlos Pago Editado',
+        phone: '3008887766',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Guitarra',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 160000,
+        generalNotes: '',
+        initialCycleTitle: 'Mensualidad',
+        initialPaymentAmount: 50000,
+        initialPaymentMethod: 'Efectivo',
+      );
+      var student = vm.findStudentById(stId)!;
+      expect(student.balanceDue, 110000);
+
+      final payment = vm.allPayments.firstWhere((p) => p.studentId == stId);
+      await vm.updatePayment(
+        paymentId: payment.id,
+        cycleId: payment.cycleId,
+        amount: 160000,
+        paymentDate: '$today-15',
+        method: 'Nequi',
+        notes: 'Pago completo corregido',
+      );
+      student = vm.findStudentById(stId)!;
+      expect(student.amountPaid, 160000);
+      expect(student.balanceDue, 0);
+      expect(student.paymentStatus, PaymentStatus.alDia);
+
+      // 4. Desglose, balances por método y CSV
+      expect(vm.expenseCategoryBreakdown.isNotEmpty, isTrue);
+      expect(vm.incomeCategoryBreakdown.length, 2);
+      expect(vm.paymentMethodBalances.any((b) => b.method == 'Nequi'), isTrue);
+
+      final csv = MonthlyReportService.buildCsvReport(
+        periodLabel: 'Periodo',
+        payments: vm.filteredFinancePayments,
+        expenses: vm.filteredExpenses,
+        extraIncomes: vm.filteredExtraIncomes,
+        summary: vm.financialSummary,
+      );
+      expect(csv, contains('Ingreso Extra'));
+      expect(csv, contains('Libros y Partituras'));
+
+      // 5. Eliminar ingreso extra
+      await vm.deleteExtraIncome(vm.extraIncomes.first.id);
+      expect(vm.extraIncomes, isEmpty);
+    });
+
+    testWidgets(
+      'Finanzas avanzadas y becas de 3 modos sin overflow en 360x780 (Light y Dark)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        late AppViewModel vm;
+        await tester.runAsync(() async {
+          final db = await createTestDb(seedDemoData: true);
+          final repo = MusicAcademyRepository(databaseService: db);
+          vm = AppViewModel(repository: repo);
+          await vm.loadAll();
+          await vm.addExtraIncome(
+            category: 'Venta de Accesorios / Instrumentos',
+            description: 'Cuerdas guitarra',
+            amount: 35000,
+            modality: Modality.academia,
+            paymentMethod: 'Nequi',
+          );
+          await vm.setThemeMode('dark');
+        });
+
+        await tester.pumpWidget(MusicAcademyApp(viewModel: vm));
+        await tester.pumpAndSettle();
+
+        // 1. Finanzas -> Resumen (Desglose + Caja por Método)
+        await tester.tap(find.text('Finanzas'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Desglose por Categoría'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Desglose por Categoría'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Caja por Método de Pago'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Caja por Método de Pago'), findsOneWidget);
+
+        // 2. Abrir modal unificado de Movimiento
+        await tester.tap(find.text('Movimiento'));
+        await tester.pumpAndSettle();
+        expect(find.text('Registrar Gasto / Egreso'), findsOneWidget);
+        await tester.tap(find.text('Ingreso Extra'));
+        await tester.pumpAndSettle();
+        expect(find.text('Registrar Ingreso Extra'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await tester.pumpAndSettle();
+
+        // 3. Abrir Estudiantes -> Nuevo Estudiante -> Beca 3 modos (en Light)
+        await tester.runAsync(() async {
+          await vm.setThemeMode('light');
+        });
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Alumnos'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Nuevo Estudiante'));
+        await tester.pumpAndSettle();
+
+        final becaSwitch = find.text('Estudiante con Beca');
+        await tester.scrollUntilVisible(
+          becaSwitch,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(becaSwitch);
+        await tester.pumpAndSettle();
+        expect(find.text('Tarifa'), findsOneWidget);
+        expect(find.text('Desc. COP'), findsOneWidget);
+        expect(find.text('Porcentaje %'), findsOneWidget);
+        await tester.tap(find.text('Tarifa'));
+        await tester.pumpAndSettle();
+        expect(find.text('Valor final que paga (COP)'), findsOneWidget);
       },
     );
   });

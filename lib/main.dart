@@ -133,8 +133,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
           4 => (
             Icons.add_card_rounded,
-            'Gasto',
-            () => FinanceScreen.showAddExpenseModal(
+            'Movimiento',
+            () => FinanceScreen.showMovementModal(
               context,
               viewModel: widget.viewModel,
             ),

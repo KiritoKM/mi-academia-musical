@@ -14,7 +14,15 @@ class MonthlyReportService {
       ..writeln('*Periodo:* $periodLabel')
       ..writeln()
       ..writeln('*Resumen General (COP)*')
-      ..writeln('• Recaudado: ${CopFormatter.format(summary.totalIncome)}')
+      ..writeln('• Recaudado: ${CopFormatter.format(summary.totalIncome)}');
+
+    if (summary.totalExtraIncome > 0) {
+      buffer.writeln(
+        '  (Clases: ${CopFormatter.format(summary.totalStudentPaymentsIncome)} | Otros ingresos: ${CopFormatter.format(summary.totalExtraIncome)})',
+      );
+    }
+
+    buffer
       ..writeln('• Gastos: ${CopFormatter.format(summary.totalExpenses)}')
       ..writeln('• *Utilidad Neta:* ${CopFormatter.format(summary.netProfit)}')
       ..writeln(
@@ -46,7 +54,7 @@ class MonthlyReportService {
       buffer.writeln('*Profesores con saldo pendiente:*');
       for (final p in externalPending) {
         buffer.writeln(
-          '• ${p.teacher.name}: ${CopFormatter.format(p.unpaidTotalAmount)} (${p.unpaidClassesCount} clases)',
+          '• ${p.teacher.name}: ${CopFormatter.format(p.unpaidTotalAmount)} (${p.unpaidClassesCount} ${p.unpaidClassesCount == 1 ? "clase" : "clases"})',
         );
       }
     }
@@ -59,6 +67,7 @@ class MonthlyReportService {
     required List<PaymentTransaction> payments,
     required List<Expense> expenses,
     required FinancialSummary summary,
+    List<ExtraIncome> extraIncomes = const [],
   }) {
     final buffer = StringBuffer()
       ..writeln('Tipo,Fecha,Concepto/Estudiante,Categoria/Metodo,Modalidad,Valor')
@@ -79,11 +88,17 @@ class MonthlyReportService {
         'Ingreso,${p.paymentDate},${escapeCsv(p.studentName ?? "Estudiante")},${escapeCsv(p.method)},,${p.amount.round()}',
       );
     }
-    for (final e in expenses) {
+    for (final inc in extraIncomes) {
       buffer.writeln(
-        'Gasto,${e.expenseDate},${escapeCsv(e.description)},${escapeCsv(e.category)},${e.modality.label},${e.amount.round()}',
+        'Ingreso Extra,${inc.incomeDate},${escapeCsv(inc.description)},${escapeCsv("${inc.category} (${inc.paymentMethod})")},${inc.modality.label},${inc.amount.round()}',
       );
     }
+    for (final e in expenses) {
+      buffer.writeln(
+        'Gasto,${e.expenseDate},${escapeCsv(e.description)},${escapeCsv("${e.category} (${e.paymentMethod})")},${e.modality.label},${e.amount.round()}',
+      );
+    }
+
     return buffer.toString();
   }
 }

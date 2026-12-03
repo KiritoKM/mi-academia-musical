@@ -24,7 +24,7 @@ class DatabaseService {
     final db = await dbFactory.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         singleInstance: false,
         onOpen: _ensureIndexes,
         onCreate: (db, version) async {
@@ -49,6 +49,9 @@ class DatabaseService {
           if (oldVersion < 4) {
             await upgradeSchemaToV4(db);
           }
+          if (oldVersion < 5) {
+            await upgradeSchemaToV5(db);
+          }
         },
       ),
     );
@@ -61,7 +64,7 @@ class DatabaseService {
 
     return openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onOpen: _ensureIndexes,
       onCreate: (db, version) async {
         await _createSchema(db);
@@ -79,6 +82,9 @@ class DatabaseService {
         }
         if (oldVersion < 4) {
           await upgradeSchemaToV4(db);
+        }
+        if (oldVersion < 5) {
+          await upgradeSchemaToV5(db);
         }
       },
     );
@@ -102,6 +108,12 @@ class DatabaseService {
     );
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_enrollments_schedule_student ON schedule_enrollments(schedule_id, student_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_extra_incomes_date ON extra_incomes(income_date)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_finance_categories_type ON finance_categories(type)',
     );
   }
 
@@ -163,6 +175,8 @@ class DatabaseService {
         created_at TEXT NOT NULL,
         is_scholarship INTEGER NOT NULL DEFAULT 0,
         scholarship_percent REAL NOT NULL DEFAULT 0,
+        scholarship_type TEXT NOT NULL DEFAULT 'percent',
+        scholarship_value REAL NOT NULL DEFAULT 0,
         scholarship_reason TEXT NOT NULL DEFAULT '',
         FOREIGN KEY (teacher_id) REFERENCES teachers(id)
       )
@@ -301,7 +315,29 @@ class DatabaseService {
         description TEXT NOT NULL,
         amount REAL NOT NULL,
         expense_date TEXT NOT NULL,
-        modality TEXT NOT NULL
+        modality TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'Efectivo'
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE extra_incomes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        amount REAL NOT NULL,
+        income_date TEXT NOT NULL,
+        modality TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'Nequi'
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE finance_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0
       )
     ''');
   }
@@ -530,6 +566,80 @@ class DatabaseService {
     }
   }
 
+  /// Migra una base de datos existente de v4 a v5 preservando todos los datos.
+  static Future<void> upgradeSchemaToV5(DatabaseExecutor db) async {
+    Future<void> safeAlter(String sql) async {
+      try {
+        await db.execute(sql);
+      } catch (_) {
+        // La columna ya existe
+      }
+    }
+
+    await safeAlter(
+      "ALTER TABLE students ADD COLUMN scholarship_type TEXT NOT NULL DEFAULT 'percent'",
+    );
+    await safeAlter(
+      'ALTER TABLE students ADD COLUMN scholarship_value REAL NOT NULL DEFAULT 0',
+    );
+    await safeAlter(
+      "ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'Efectivo'",
+    );
+
+    await db.execute('''
+      UPDATE students
+      SET scholarship_value = scholarship_percent
+      WHERE is_scholarship = 1 AND scholarship_value = 0 AND scholarship_percent > 0
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS extra_incomes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        amount REAL NOT NULL,
+        income_date TEXT NOT NULL,
+        modality TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'Nequi'
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS finance_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await _seedDefaultFinanceCategories(db);
+  }
+
+  static Future<void> _seedDefaultFinanceCategories(DatabaseExecutor db) async {
+    final existing = await db.query(
+      'finance_categories',
+      columns: ['id'],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) return;
+
+    for (final name in Expense.standardCategories) {
+      await db.insert('finance_categories', {
+        'type': 'expense',
+        'name': name,
+        'is_default': 1,
+      });
+    }
+    for (final name in ExtraIncome.standardCategories) {
+      await db.insert('finance_categories', {
+        'type': 'income',
+        'name': name,
+        'is_default': 1,
+      });
+    }
+  }
+
   static Future<void> _seedInitialSettingsAndOwner(
     Database db, {
     bool onboardingCompleted = false,
@@ -557,6 +667,8 @@ class DatabaseService {
       'is_owner': 1,
       'is_active': 1,
     });
+
+    await _seedDefaultFinanceCategories(db);
 
     final defaultRooms = [
       ('Salón 1', '#3949AB', 1),
@@ -590,6 +702,7 @@ class DatabaseService {
       await txn.delete('billing_cycles');
       await txn.delete('students');
       await txn.delete('expenses');
+      await txn.delete('extra_incomes');
       await txn.delete('teachers', where: 'is_owner = 0');
       await txn.update(
         'app_settings',
@@ -896,7 +1009,7 @@ class DatabaseService {
   Future<String> exportBackupJson() async {
     final db = await database;
     final data = <String, dynamic>{
-      'version': 2,
+      'version': 5,
       'exported_at': DateTime.now().toIso8601String(),
       'app_settings': await db.query('app_settings'),
       'rooms': await db.query('rooms'),
@@ -911,6 +1024,8 @@ class DatabaseService {
       'schedule_slots': await db.query('schedule_slots'),
       'teacher_advances': await db.query('teacher_advances'),
       'expenses': await db.query('expenses'),
+      'extra_incomes': await db.query('extra_incomes'),
+      'finance_categories': await db.query('finance_categories'),
     };
     return const JsonEncoder.withIndent('  ').convert(data);
   }
@@ -932,6 +1047,8 @@ class DatabaseService {
       await txn.delete('teachers');
       await txn.delete('rooms');
       await txn.delete('expenses');
+      await txn.delete('extra_incomes');
+      await txn.delete('finance_categories');
       await txn.delete('app_settings');
 
       Future<void> insertRows(String table, dynamic rows) async {
@@ -957,8 +1074,12 @@ class DatabaseService {
       await insertRows('schedule_slots', decoded['schedule_slots']);
       await insertRows('teacher_advances', decoded['teacher_advances']);
       await insertRows('expenses', decoded['expenses']);
+      await insertRows('extra_incomes', decoded['extra_incomes']);
+      await insertRows('finance_categories', decoded['finance_categories']);
 
       await upgradeSchemaToV3(txn);
+      await upgradeSchemaToV4(txn);
+      await upgradeSchemaToV5(txn);
     });
   }
 }

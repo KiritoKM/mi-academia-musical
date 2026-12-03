@@ -121,7 +121,9 @@ class _NewCycleSheetState extends State<_NewCycleSheet> {
                       : BillingCycleStatus.active,
               basePrice: student.defaultPrice,
               discountPercent:
-                  student.isScholarship ? student.scholarshipPercent : 0.0,
+                  student.isScholarship
+                      ? student.effectiveScholarshipPercent
+                      : 0.0,
             );
             if (mounted) nav.pop();
           },

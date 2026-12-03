@@ -22,8 +22,13 @@ class ActionModals {
     BuildContext context, {
     required AppViewModel viewModel,
     required Student student,
-  }) =>
-      RecordPaymentModal.show(context, viewModel: viewModel, student: student);
+    PaymentTransaction? existingPayment,
+  }) => RecordPaymentModal.show(
+    context,
+    viewModel: viewModel,
+    student: student,
+    existingPayment: existingPayment,
+  );
 
   static Future<void> showWhatsAppModal(
     BuildContext context, {
