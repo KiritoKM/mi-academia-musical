@@ -1260,3 +1260,29 @@ class ScholarshipReasons {
     'Otro',
   ];
 }
+
+class MonthlyFinancePoint {
+  const MonthlyFinancePoint({
+    required this.periodMonth,
+    required this.shortLabel,
+    required this.income,
+    required this.expenses,
+  });
+
+  final String periodMonth;
+  final String shortLabel;
+  final double income;
+  final double expenses;
+
+  double get netProfit => income - expenses;
+}
+
+class ScheduleConflict {
+  const ScheduleConflict({
+    required this.reason,
+    required this.existing,
+  });
+
+  final String reason;
+  final ClassSchedule existing;
+}

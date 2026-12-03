@@ -132,6 +132,18 @@ class StudentsScreen extends StatelessWidget {
                         selected: viewModel.onlyScholarshipFilter,
                         onSelected: viewModel.setOnlyScholarshipFilter,
                       ),
+                      if (viewModel.pausedStudents.isNotEmpty)
+                        FilterChip(
+                          avatar: const Icon(
+                            Icons.pause_circle_outline_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            'Pausados (${viewModel.pausedStudents.length})',
+                          ),
+                          selected: viewModel.showPausedStudents,
+                          onSelected: viewModel.setShowPausedStudents,
+                        ),
                     ],
                   ),
                   if (viewModel.activeInstruments.isNotEmpty) ...[

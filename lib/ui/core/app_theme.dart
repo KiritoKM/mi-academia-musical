@@ -209,15 +209,6 @@ extension AcademyThemeX on BuildContext {
 }
 
 class AppTheme {
-  static const Color primaryColor = Color(0xFF1F2A6B);
-  static const Color academiaColor = Color(0xFF1F2A6B);
-  static const Color particularColor = Color(0xFF0F766E);
-  static const Color goldAccent = Color(0xFFC98A24);
-  static const Color successColor = Color(0xFF1E7A4C);
-  static const Color warningColor = Color(0xFFB45309);
-  static const Color dangerColor = Color(0xFFB91C1C);
-  static const Color whatsappColor = Color(0xFF15803D);
-
   static ThemeMode parseThemeMode(String mode) {
     return switch (mode) {
       'light' => ThemeMode.light,
@@ -231,6 +222,10 @@ class AppTheme {
   }
 
   static ThemeData get lightTheme {
+    const primaryColor = Color(0xFF1F2A6B);
+    const goldAccent = Color(0xFFC98A24);
+    const particularColor = Color(0xFF0F766E);
+    const dangerColor = Color(0xFFB91C1C);
     const colors = AcademyColors.light;
     final colorScheme = ColorScheme.fromSeed(
       seedColor: primaryColor,
@@ -267,6 +262,7 @@ class AppTheme {
   }
 
   static ThemeData get darkTheme {
+    const primaryColor = Color(0xFF1F2A6B);
     const colors = AcademyColors.dark;
     final colorScheme = ColorScheme.fromSeed(
       seedColor: primaryColor,
@@ -534,38 +530,12 @@ class AppTheme {
         : c.particularContainer;
   }
 
-  static Color paymentStatusColor(PaymentStatus status) {
-    return switch (status) {
-      PaymentStatus.alDia => successColor,
-      PaymentStatus.abonoParcial => warningColor,
-      PaymentStatus.pendiente => dangerColor,
-    };
-  }
-
-  static Color paymentStatusBackground(PaymentStatus status) {
-    return switch (status) {
-      PaymentStatus.alDia => const Color(0xFFE6F4EC),
-      PaymentStatus.abonoParcial => const Color(0xFFFEF3E2),
-      PaymentStatus.pendiente => const Color(0xFFFDECEC),
-    };
-  }
-
   static IconData paymentStatusIcon(PaymentStatus status) {
     return switch (status) {
       PaymentStatus.alDia => Icons.check_circle_rounded,
       PaymentStatus.abonoParcial => Icons.timelapse_rounded,
       PaymentStatus.pendiente => Icons.warning_amber_rounded,
     };
-  }
-
-  static Color modalityColor(Modality modality) {
-    return modality == Modality.academia ? academiaColor : particularColor;
-  }
-
-  static Color modalityBackground(Modality modality) {
-    return modality == Modality.academia
-        ? const Color(0xFFE9ECF8)
-        : const Color(0xFFE2F4F1);
   }
 
   static IconData instrumentIcon(String instrument) {

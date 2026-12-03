@@ -34,11 +34,44 @@ class AppViewModel extends ChangeNotifier {
   List<Student> _students = const [];
   List<Student> get students => _students;
 
-  List<ScheduleSlot> _scheduleSlots = const [];
-  List<ScheduleSlot> get scheduleSlots => _scheduleSlots;
+  List<Student> _pausedStudents = const [];
+  List<Student> get pausedStudents => _pausedStudents;
 
   List<ClassSchedule> _classSchedules = const [];
   List<ClassSchedule> get classSchedules => _classSchedules;
+
+  List<ScheduleSlot> get scheduleSlots => [
+    for (final sched in _classSchedules)
+      for (final enr in sched.enrollments)
+        ScheduleSlot(
+          id: enr.id,
+          studentId: enr.studentId,
+          teacherId: sched.teacherId,
+          dayOfWeek: sched.dayOfWeek,
+          startTime: sched.startTime,
+          durationMinutes: sched.durationMinutes,
+          room: sched.roomName,
+          studentName: enr.studentName,
+          instrument:
+              enr.instrument.isNotEmpty ? enr.instrument : sched.instrument,
+          modality: enr.modality,
+          teacherName: sched.teacherName,
+        ),
+  ];
+
+  List<MonthlyFinancePoint> _monthlyFinanceSeries = const [];
+  List<MonthlyFinancePoint> get monthlyFinanceSeries => _monthlyFinanceSeries;
+
+  bool _showPausedStudents = false;
+  bool get showPausedStudents => _showPausedStudents;
+
+  List<Student>? _cachedContextStudents;
+  List<Student>? _cachedFilteredStudents;
+
+  void _invalidateDerivedCaches() {
+    _cachedContextStudents = null;
+    _cachedFilteredStudents = null;
+  }
 
   String _selectedPeriodMonth = PeriodHelper.currentMonthIso();
   String get selectedPeriodMonth => _selectedPeriodMonth;
@@ -119,31 +152,43 @@ class AppViewModel extends ChangeNotifier {
 
   void setModalityFilter(Modality? modality) {
     _modalityFilter = modality;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
   void setPaymentFilter(PaymentStatus? status) {
     _paymentFilter = status;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
   void setTeacherFilter(int? teacherId) {
     _teacherFilterId = teacherId;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
   void setOnlyLowClassesFilter(bool value) {
     _onlyLowClassesFilter = value;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
   void setInstrumentFilter(String? instrument) {
     _instrumentFilter = instrument;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
   void setOnlyScholarshipFilter(bool value) {
     _onlyScholarshipFilter = value;
+    _invalidateDerivedCaches();
+    notifyListeners();
+  }
+
+  void setShowPausedStudents(bool value) {
+    _showPausedStudents = value;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
@@ -154,6 +199,7 @@ class AppViewModel extends ChangeNotifier {
 
   void setSearchQuery(String query) {
     _searchQuery = query;
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
@@ -163,7 +209,9 @@ class AppViewModel extends ChangeNotifier {
     _onlyLowClassesFilter = false;
     _instrumentFilter = null;
     _onlyScholarshipFilter = false;
+    _showPausedStudents = false;
     _searchQuery = '';
+    _invalidateDerivedCaches();
     notifyListeners();
   }
 
@@ -198,49 +246,57 @@ class AppViewModel extends ChangeNotifier {
   }
 
   List<Student> get contextStudents {
-    if (_modalityFilter == null) return _students;
-    return _students.where((s) => s.modality == _modalityFilter).toList();
+    return _cachedContextStudents ??=
+        _modalityFilter == null
+            ? _students
+            : _students.where((s) => s.modality == _modalityFilter).toList();
   }
 
   List<Student> get filteredStudents {
+    if (_cachedFilteredStudents != null) return _cachedFilteredStudents!;
+    final source = _showPausedStudents ? _pausedStudents : _students;
     final query = _searchQuery.trim().toLowerCase();
-    return _students.where((s) {
-      if (_modalityFilter != null && s.modality != _modalityFilter) {
-        return false;
-      }
-      if (_paymentFilter != null && s.paymentStatus != _paymentFilter) {
-        return false;
-      }
-      if (_teacherFilterId != null && s.teacherId != _teacherFilterId) {
-        final teachesAny = s.enrolledInstruments.any(
-          (i) => i.teacherId == _teacherFilterId,
-        );
-        if (!teachesAny) return false;
-      }
-      if (_onlyLowClassesFilter && s.classesRemaining > 1) {
-        return false;
-      }
-      if (_onlyScholarshipFilter && !s.isScholarship) {
-        return false;
-      }
-      if (_instrumentFilter != null &&
-          !s.instrumentList.contains(_instrumentFilter)) {
-        return false;
-      }
-      if (query.isNotEmpty) {
-        final matchName = s.fullName.toLowerCase().contains(query);
-        final matchGuardian = s.guardianName.toLowerCase().contains(query);
-        final matchInstrument = s.instrumentsSummary.toLowerCase().contains(
-          query,
-        );
-        final matchTeacher =
-            (s.teacherName ?? '').toLowerCase().contains(query);
-        if (!matchName && !matchGuardian && !matchInstrument && !matchTeacher) {
-          return false;
-        }
-      }
-      return true;
-    }).toList();
+    return _cachedFilteredStudents =
+        source.where((s) {
+          if (_modalityFilter != null && s.modality != _modalityFilter) {
+            return false;
+          }
+          if (_paymentFilter != null && s.paymentStatus != _paymentFilter) {
+            return false;
+          }
+          if (_teacherFilterId != null && s.teacherId != _teacherFilterId) {
+            final teachesAny = s.enrolledInstruments.any(
+              (i) => i.teacherId == _teacherFilterId,
+            );
+            if (!teachesAny) return false;
+          }
+          if (_onlyLowClassesFilter && s.classesRemaining > 1) {
+            return false;
+          }
+          if (_onlyScholarshipFilter && !s.isScholarship) {
+            return false;
+          }
+          if (_instrumentFilter != null &&
+              !s.instrumentList.contains(_instrumentFilter)) {
+            return false;
+          }
+          if (query.isNotEmpty) {
+            final matchName = s.fullName.toLowerCase().contains(query);
+            final matchGuardian = s.guardianName.toLowerCase().contains(query);
+            final matchInstrument = s.instrumentsSummary.toLowerCase().contains(
+              query,
+            );
+            final matchTeacher =
+                (s.teacherName ?? '').toLowerCase().contains(query);
+            if (!matchName &&
+                !matchGuardian &&
+                !matchInstrument &&
+                !matchTeacher) {
+              return false;
+            }
+          }
+          return true;
+        }).toList();
   }
 
   Map<String, List<Student>> get studentsGroupedByInstrument {
@@ -287,19 +343,6 @@ class AppViewModel extends ChangeNotifier {
   double get contextPendingReceivables =>
       contextStudents.fold(0.0, (sum, s) => sum + s.balanceDue);
 
-  List<ScheduleSlot> slotsForDay(int dayOfWeek) {
-    return _scheduleSlots.where((slot) {
-      if (slot.dayOfWeek != dayOfWeek) return false;
-      if (_modalityFilter != null && slot.modality != _modalityFilter) {
-        return false;
-      }
-      if (_teacherFilterId != null && slot.teacherId != _teacherFilterId) {
-        return false;
-      }
-      return true;
-    }).toList();
-  }
-
   List<ClassSchedule> classSchedulesForDay(int dayOfWeek) {
     return _classSchedules.where((sched) {
       if (sched.dayOfWeek != dayOfWeek) return false;
@@ -316,8 +359,77 @@ class AppViewModel extends ChangeNotifier {
     }).toList();
   }
 
+  List<ScheduleConflict> findScheduleConflicts({
+    required int dayOfWeek,
+    required String startTime,
+    required int durationMinutes,
+    required int teacherId,
+    required String roomName,
+    int? excludeScheduleId,
+  }) {
+    int? toMinutes(String hhmm) {
+      final parts = hhmm.trim().split(':');
+      if (parts.length != 2) return null;
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (h == null || m == null) return null;
+      return h * 60 + m;
+    }
+
+    final startA = toMinutes(startTime);
+    if (startA == null) return const [];
+    final endA = startA + durationMinutes;
+    final normRoom = roomName.trim().toLowerCase();
+
+    final conflicts = <ScheduleConflict>[];
+    for (final s in _classSchedules) {
+      if (s.dayOfWeek != dayOfWeek) continue;
+      if (excludeScheduleId != null && s.id == excludeScheduleId) continue;
+
+      final startB = toMinutes(s.startTime);
+      if (startB == null) continue;
+      final endB = startB + s.durationMinutes;
+      final overlaps = startA < endB && startB < endA;
+      if (!overlaps) continue;
+
+      final sameTeacher = s.teacherId == teacherId;
+      final sameRoom =
+          normRoom.isNotEmpty && s.roomName.trim().toLowerCase() == normRoom;
+
+      if (sameTeacher && sameRoom) {
+        conflicts.add(
+          ScheduleConflict(
+            reason:
+                '${s.teacherName ?? "Profe"} y ${s.roomName} ya tienen "${s.displayTitle}" (${s.timeRangeLabel})',
+            existing: s,
+          ),
+        );
+      } else if (sameTeacher) {
+        conflicts.add(
+          ScheduleConflict(
+            reason:
+                '${s.teacherName ?? "El profesor"} ya dicta "${s.displayTitle}" de ${s.timeRangeLabel}',
+            existing: s,
+          ),
+        );
+      } else if (sameRoom) {
+        conflicts.add(
+          ScheduleConflict(
+            reason:
+                'El salón ${s.roomName} ya está ocupado (${s.timeRangeLabel} • ${s.displayTitle})',
+            existing: s,
+          ),
+        );
+      }
+    }
+    return conflicts;
+  }
+
   Student? findStudentById(int id) {
     for (final s in _students) {
+      if (s.id == id) return s;
+    }
+    for (final s in _pausedStudents) {
       if (s.id == id) return s;
     }
     return null;
@@ -339,33 +451,39 @@ class AppViewModel extends ChangeNotifier {
     }
 
     try {
+      final teachers = await _repository.getTeachers();
       final results = await Future.wait<Object>([
         _repository.getSettings(),
-        _repository.getTeachers(),
         _repository.getRooms(),
-        _repository.getStudents(),
-        _repository.getScheduleSlots(),
+        _repository.getStudents(onlyActive: false),
         _repository.getClassSchedules(),
-        _repository.getTeacherPayrollSummaries(),
+        _repository.getTeacherPayrollSummaries(preloadedTeachers: teachers),
         _repository.getExpenses(),
         _repository.getAllPayments(),
         _repository.getRecentSessions(limit: 40),
         _repository.getFinancialSummary(periodMonth: _financeMonthFilter),
         _repository.getCyclesForMonth(_selectedPeriodMonth),
+        _repository.getMonthlyFinanceSeries(
+          months: 6,
+          anchorMonth: _selectedPeriodMonth,
+        ),
       ]);
 
       _settings = results[0] as AcademySettings;
-      _teachers = results[1] as List<Teacher>;
-      _rooms = results[2] as List<Room>;
-      _students = results[3] as List<Student>;
-      _scheduleSlots = results[4] as List<ScheduleSlot>;
-      _classSchedules = results[5] as List<ClassSchedule>;
-      _teacherPayrolls = results[6] as List<TeacherPayrollSummary>;
-      _expenses = results[7] as List<Expense>;
-      _allPayments = results[8] as List<PaymentTransaction>;
-      _recentSessions = results[9] as List<ClassSession>;
-      _financialSummary = results[10] as FinancialSummary;
-      _selectedMonthCycles = results[11] as List<BillingCycle>;
+      _teachers = teachers;
+      _rooms = results[1] as List<Room>;
+      final allStudents = results[2] as List<Student>;
+      _students = allStudents.where((s) => s.isActive).toList();
+      _pausedStudents = allStudents.where((s) => !s.isActive).toList();
+      _classSchedules = results[3] as List<ClassSchedule>;
+      _teacherPayrolls = results[4] as List<TeacherPayrollSummary>;
+      _expenses = results[5] as List<Expense>;
+      _allPayments = results[6] as List<PaymentTransaction>;
+      _recentSessions = results[7] as List<ClassSession>;
+      _financialSummary = results[8] as FinancialSummary;
+      _selectedMonthCycles = results[9] as List<BillingCycle>;
+      _monthlyFinanceSeries = results[10] as List<MonthlyFinancePoint>;
+      _invalidateDerivedCaches();
     } finally {
       _initialLoadCompleted = true;
       _isLoading = false;
@@ -626,7 +744,7 @@ class AppViewModel extends ChangeNotifier {
     await loadAll();
   }
 
-  Future<void> recordClassSession({
+  Future<int> recordClassSession({
     required int cycleId,
     required int studentId,
     required int teacherId,
@@ -638,7 +756,7 @@ class AppViewModel extends ChangeNotifier {
     String? sessionDate,
     String? instrument,
   }) async {
-    await _repository.recordClassSession(
+    final id = await _repository.recordClassSession(
       cycleId: cycleId,
       studentId: studentId,
       teacherId: teacherId,
@@ -650,6 +768,42 @@ class AppViewModel extends ChangeNotifier {
       sessionDate: sessionDate,
       instrument: instrument,
     );
+    await loadAll();
+    return id;
+  }
+
+  Future<int?> recordQuickAttendance(Student student) async {
+    final cycle = student.activeCycle;
+    if (cycle == null) return null;
+    final inst = student.instrumentList.first;
+    var teacherId = student.teacherId;
+    double? customRate = student.customTeacherRate;
+    for (final si in student.enrolledInstruments) {
+      if (si.instrument == inst) {
+        teacherId = si.teacherId;
+        customRate = si.customTeacherRate ?? customRate;
+        break;
+      }
+    }
+    return recordClassSession(
+      cycleId: cycle.id,
+      studentId: student.id,
+      teacherId: teacherId,
+      status: AttendanceStatus.vista,
+      topicNotes: 'Asistencia rápida',
+      homework: '',
+      teacherRateOverride: customRate,
+      instrument: inst,
+    );
+  }
+
+  Future<void> setStudentActive(int studentId, {required bool isActive}) async {
+    await _repository.setStudentActive(studentId, isActive: isActive);
+    await loadAll();
+  }
+
+  Future<void> updateStudentNotes(int studentId, String notes) async {
+    await _repository.updateStudentGeneralNotes(studentId, notes);
     await loadAll();
   }
 

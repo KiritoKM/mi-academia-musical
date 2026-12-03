@@ -5,6 +5,7 @@ enum WhatsAppTemplateType {
   paymentReminder,
   classProgressSummary,
   cycleRenewalNotice,
+  paymentReceipt,
 }
 
 class WhatsAppTemplateService {
@@ -165,6 +166,53 @@ class WhatsAppTemplateService {
     buffer
       ..writeln()
       ..write('¡Gracias por hacer parte de nuestra familia musical! 🎵');
+
+    return buffer.toString();
+  }
+
+  static String buildPaymentReceiptMessage({
+    required Student student,
+    required AcademySettings settings,
+    required double amount,
+    required String method,
+    required String paymentDate,
+    String notes = '',
+  }) {
+    final cycle = student.activeCycle;
+    final recipient = student.contactNameForMessage;
+    final senderLabel =
+        student.modality == Modality.academia
+            ? settings.academyName
+            : settings.ownerTeacherName;
+
+    final buffer = StringBuffer()
+      ..writeln('Hola *$recipient* 🙌, te saluda *$senderLabel*.')
+      ..writeln()
+      ..writeln('Confirmamos tu *comprobante de pago* para *${student.fullName}*:')
+      ..writeln('• *Valor recibido:* ${CopFormatter.format(amount)}')
+      ..writeln('• *Medio de pago:* $method')
+      ..writeln('• *Fecha:* $paymentDate');
+
+    if (notes.trim().isNotEmpty) {
+      buffer.writeln('• *Concepto:* ${notes.trim()}');
+    }
+
+    if (cycle != null) {
+      buffer.writeln(
+        '• *Clases del ciclo:* ${cycle.classesTaken} de ${cycle.totalClasses} (quedan ${cycle.classesRemaining})',
+      );
+      if (cycle.balanceDue > 0) {
+        buffer.writeln(
+          '• *Saldo restante:* ${CopFormatter.format(cycle.balanceDue)}',
+        );
+      } else {
+        buffer.writeln('• *Estado del ciclo:* ¡Al día (100% pagado)!');
+      }
+    }
+
+    buffer
+      ..writeln()
+      ..write('¡Muchas gracias por tu pago! 🎵');
 
     return buffer.toString();
   }

@@ -5,6 +5,7 @@ import '../../../domain/services/whatsapp_template_service.dart';
 import '../../core/app_theme.dart';
 import '../../core/widgets/academy_card.dart';
 import '../../core/widgets/app_bottom_sheet.dart';
+import '../../core/widgets/brand_icons.dart';
 import '../../core/widgets/status_pill.dart';
 import '../../view_models/app_view_model.dart';
 import 'teacher_advance_modal.dart';
@@ -19,108 +20,146 @@ class TeachersScreen extends StatefulWidget {
     required AppViewModel viewModel,
     Teacher? existing,
   }) async {
-    final isOwner = existing?.isOwner ?? false;
-    final nameController = TextEditingController(text: existing?.name ?? '');
-    final phoneController = TextEditingController(text: existing?.phone ?? '');
-    final instrumentsController = TextEditingController(
-      text: existing?.instruments ?? 'Guitarra, Piano',
-    );
-    final rateController = TextEditingController(
-      text: (existing?.defaultRatePerClass ?? 25000).round().toString(),
-    );
-
     await showAppBottomSheet<void>(
       context: context,
-      builder: (sheetCtx) {
-        return AppBottomSheet(
-          title:
-              existing != null
-                  ? 'Editar Profesor'
-                  : 'Nuevo Profesor de Academia',
-          subtitle:
-              isOwner
-                  ? 'Perfil del profesor titular'
-                  : 'Tarifa automática por clase dictada',
-          icon:
-              isOwner
-                  ? Icons.workspace_premium_rounded
-                  : Icons.school_rounded,
-          footer: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              icon: const Icon(Icons.save_outlined),
-              label: const Text('Guardar Profesor'),
-              onPressed: () async {
-                if (nameController.text.trim().isEmpty) return;
-                final rate =
-                    isOwner
-                        ? 0.0
-                        : (double.tryParse(rateController.text.trim()) ?? 0.0);
-                await viewModel.saveTeacher(
-                  id: existing?.id,
-                  name: nameController.text,
-                  phone: phoneController.text,
-                  instruments: instrumentsController.text,
-                  defaultRatePerClass: rate,
-                  isOwner: isOwner,
-                );
-                if (sheetCtx.mounted) {
-                  Navigator.of(sheetCtx).pop();
-                }
-              },
-            ),
-          ),
-          child: Column(
-            children: [
-              TextField(
-                controller: nameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Nombre del profesor *',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Celular / WhatsApp',
-                  prefixIcon: Icon(Icons.phone_android_rounded),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: instrumentsController,
-                decoration: const InputDecoration(
-                  labelText: 'Instrumentos que enseña',
-                  hintText: 'Ej. Técnica Vocal, Piano, Violín',
-                  prefixIcon: Icon(Icons.music_note_rounded),
-                ),
-              ),
-              if (!isOwner) ...[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: rateController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Pago fijo por clase dictada (COP)',
-                    prefixText: r'$ ',
-                    helperText:
-                        'Se sumará cada vez que dicte una clase a sus alumnos',
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
+      builder: (_) => _TeacherFormSheet(
+        viewModel: viewModel,
+        existing: existing,
+      ),
     );
   }
 
   @override
   State<TeachersScreen> createState() => _TeachersScreenState();
+}
+
+class _TeacherFormSheet extends StatefulWidget {
+  const _TeacherFormSheet({required this.viewModel, this.existing});
+
+  final AppViewModel viewModel;
+  final Teacher? existing;
+
+  @override
+  State<_TeacherFormSheet> createState() => _TeacherFormSheetState();
+}
+
+class _TeacherFormSheetState extends State<_TeacherFormSheet> {
+  late final bool _isOwner;
+  late final TextEditingController _nameController;
+  late final TextEditingController _phoneController;
+  late final TextEditingController _instrumentsController;
+  late final TextEditingController _rateController;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    _isOwner = existing?.isOwner ?? false;
+    _nameController = TextEditingController(text: existing?.name ?? '');
+    _phoneController = TextEditingController(text: existing?.phone ?? '');
+    _instrumentsController = TextEditingController(
+      text: existing?.instruments ?? 'Guitarra, Piano',
+    );
+    _rateController = TextEditingController(
+      text: (existing?.defaultRatePerClass ?? 25000).round().toString(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    _instrumentsController.dispose();
+    _rateController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBottomSheet(
+      title:
+          widget.existing != null
+              ? 'Editar Profesor'
+              : 'Nuevo Profesor de Academia',
+      subtitle:
+          _isOwner
+              ? 'Perfil del profesor titular'
+              : 'Tarifa automática por clase dictada',
+      icon:
+          _isOwner
+              ? Icons.workspace_premium_rounded
+              : Icons.school_rounded,
+      footer: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Guardar Profesor'),
+          onPressed: () async {
+            if (_nameController.text.trim().isEmpty) return;
+            final rate =
+                _isOwner
+                    ? 0.0
+                    : (double.tryParse(_rateController.text.trim()) ?? 0.0);
+            await widget.viewModel.saveTeacher(
+              id: widget.existing?.id,
+              name: _nameController.text,
+              phone: _phoneController.text,
+              instruments: _instrumentsController.text,
+              defaultRatePerClass: rate,
+              isOwner: _isOwner,
+            );
+            if (context.mounted) {
+              Navigator.of(context).pop();
+            }
+          },
+        ),
+      ),
+      child: Column(
+        children: [
+          TextField(
+            controller: _nameController,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Nombre del profesor *',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Celular / WhatsApp',
+              prefixIcon: Icon(Icons.phone_android_rounded),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _instrumentsController,
+            decoration: const InputDecoration(
+              labelText: 'Instrumentos que enseña',
+              hintText: 'Ej. Técnica Vocal, Piano, Violín',
+              prefixIcon: Icon(Icons.music_note_rounded),
+            ),
+          ),
+          if (!_isOwner) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _rateController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Pago fijo por clase dictada (COP)',
+                prefixText: r'$ ',
+                helperText:
+                    'Se sumará cada vez que dicte una clase a sus alumnos',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _TeachersScreenState extends State<TeachersScreen> {
@@ -138,41 +177,37 @@ class _TeachersScreenState extends State<TeachersScreen> {
         // Encabezado compacto con resumen de nómina pendiente
         AcademyCard(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 8,
+          child: Row(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Nómina pendiente (${PeriodHelper.formatMonth(widget.viewModel.selectedPeriodMonth)})',
-                    style: TextStyle(fontSize: 12, color: c.textSecondary),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    CopFormatter.format(totalPending),
-                    style: AppTheme.tabular(
-                      TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: totalPending > 0 ? c.warning : c.success,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Nómina pendiente (${PeriodHelper.formatMonth(widget.viewModel.selectedPeriodMonth)})',
+                      style: TextStyle(fontSize: 12, color: c.textSecondary),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      CopFormatter.format(totalPending),
+                      style: AppTheme.tabular(
+                        TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: totalPending > 0 ? c.warning : c.success,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              FilledButton.tonalIcon(
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                label: const Text('Agregar Profe'),
-                onPressed:
-                    () => TeachersScreen.showTeacherFormModal(
-                      context,
-                      viewModel: widget.viewModel,
-                    ),
+              Icon(
+                totalPending > 0
+                    ? Icons.pending_actions_rounded
+                    : Icons.verified_rounded,
+                color: totalPending > 0 ? c.warning : c.success,
+                size: 24,
               ),
             ],
           ),
@@ -386,7 +421,7 @@ class _TeachersScreenState extends State<TeachersScreen> {
                               child: Text(
                                 isExpanded
                                     ? 'Ocultar detalle'
-                                    : 'Ver detalle (${summary.unpaidSessions.length} clases, ${summary.advances.length} adelantos)',
+                                    : 'Ver detalle (${summary.unpaidSessions.length} ${summary.unpaidSessions.length == 1 ? "clase" : "clases"}${summary.advances.isNotEmpty ? ", ${summary.advances.length} ${summary.advances.length == 1 ? "adelanto" : "adelantos"}" : ""})',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -533,11 +568,7 @@ class _TeachersScreenState extends State<TeachersScreen> {
                         IconButton.filledTonal(
                           visualDensity: VisualDensity.compact,
                           tooltip: 'Enviar resumen por WhatsApp',
-                          icon: Icon(
-                            Icons.chat_rounded,
-                            color: c.whatsapp,
-                            size: 19,
-                          ),
+                          icon: const WhatsAppBrandIcon(size: 19),
                           onPressed: () {
                             final msg =
                                 'Hola *${teacher.name}*, te comparto el resumen de liquidación en *${widget.viewModel.settings.academyName}*:\n'

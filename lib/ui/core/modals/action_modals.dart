@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/models.dart';
+import '../../../domain/services/whatsapp_template_service.dart';
 import '../../view_models/app_view_model.dart';
 import 'academy_settings_modal.dart';
 import 'add_schedule_modal.dart';
@@ -29,11 +30,21 @@ class ActionModals {
     required AppViewModel viewModel,
     required Student student,
     ClassSession? latestSession,
+    WhatsAppTemplateType? initialType,
+    double? initialAmount,
+    String? initialMethod,
+    String? initialPaymentDate,
+    String? initialNotes,
   }) => WhatsAppModal.show(
     context,
     viewModel: viewModel,
     student: student,
     latestSession: latestSession,
+    initialType: initialType,
+    initialAmount: initialAmount,
+    initialMethod: initialMethod,
+    initialPaymentDate: initialPaymentDate,
+    initialNotes: initialNotes,
   );
 
   static Future<void> showNewCycleModal(

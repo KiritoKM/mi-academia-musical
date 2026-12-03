@@ -5,10 +5,12 @@ import 'package:music_academy_manager/data/repositories/music_academy_repository
 import 'package:music_academy_manager/data/services/database_service.dart';
 import 'package:music_academy_manager/data/services/update_service.dart';
 import 'package:music_academy_manager/domain/models/models.dart';
+import 'package:music_academy_manager/domain/services/monthly_report_service.dart';
 import 'package:music_academy_manager/domain/services/whatsapp_template_service.dart';
 import 'package:music_academy_manager/main.dart';
 import 'package:music_academy_manager/ui/view_models/app_view_model.dart';
 import 'package:music_academy_manager/ui/view_models/update_view_model.dart';
+import 'test_db_helper.dart';
 
 class _FakeUpdateService implements UpdateService {
   _FakeUpdateService({
@@ -42,13 +44,15 @@ class _FakeUpdateService implements UpdateService {
 }
 
 void main() {
+  initTestDatabaseFactory();
+
   group('Music Academy & Private Classes Business Logic Tests', () {
     late DatabaseService dbService;
     late MusicAcademyRepository repository;
     late AppViewModel viewModel;
 
     setUp(() async {
-      dbService = await DatabaseService.createInMemory(seedDemoData: false);
+      dbService = await createTestDb(seedDemoData: false);
       repository = MusicAcademyRepository(databaseService: dbService);
       viewModel = AppViewModel(repository: repository);
       await viewModel.loadAll();
@@ -251,7 +255,7 @@ void main() {
     ) async {
       late AppViewModel demoVm;
       await tester.runAsync(() async {
-        final demoDb = await DatabaseService.createInMemory(seedDemoData: true);
+        final demoDb = await createTestDb(seedDemoData: true);
         final demoRepo = MusicAcademyRepository(databaseService: demoDb);
         demoVm = AppViewModel(repository: demoRepo);
         await demoVm.loadAll();
@@ -285,7 +289,7 @@ void main() {
     test(
       'Flujo de primera apertura: configuración inicial -> tutorial con datos de prueba -> limpieza a cero datos',
       () async {
-        final firstRunDb = await DatabaseService.createInMemory(
+        final firstRunDb = await createTestDb(
           seedDemoData: true,
           onboardingCompleted: false,
         );
@@ -345,7 +349,7 @@ void main() {
 
         late AppViewModel vm;
         await tester.runAsync(() async {
-          final db = await DatabaseService.createInMemory(
+          final db = await createTestDb(
             seedDemoData: true,
             onboardingCompleted: false,
           );
@@ -406,7 +410,7 @@ void main() {
         expect(find.textContaining('5/5 • Finanzas'), findsOneWidget);
 
         // 6. Volver a Inicio y abrir "Nuevo Estudiante" (que incluye selector de horario fijo semanal)
-        await tester.tap(find.text('Inicio'));
+        await tester.tap(find.text('Inicio').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Nuevo Estudiante'));
         await tester.pumpAndSettle();
@@ -429,7 +433,7 @@ void main() {
 
         await updateVm.initializeAndCheckSilently();
         expect(updateVm.currentPatchNumber, 2);
-        expect(updateVm.versionLabel, 'v1.2.0 • Parche #2');
+        expect(updateVm.versionLabel, 'v1.3.0 • Parche #2');
         expect(updateVm.state, AppUpdateState.available);
         expect(updateVm.shouldShowBanner, isTrue);
 
@@ -463,7 +467,7 @@ void main() {
 
         late AppViewModel vm;
         await tester.runAsync(() async {
-          final db = await DatabaseService.createInMemory(seedDemoData: true);
+          final db = await createTestDb(seedDemoData: true);
           final repo = MusicAcademyRepository(databaseService: db);
           vm = AppViewModel(repository: repo);
           await vm.loadAll();
@@ -503,7 +507,7 @@ void main() {
           find.text('Actualizaciones Remotas (Shorebird)'),
           findsOneWidget,
         );
-        expect(find.text('v1.2.0 • Parche #1'), findsOneWidget);
+        expect(find.text('v1.3.0 • Parche #1'), findsOneWidget);
       },
     );
 
@@ -971,7 +975,7 @@ void main() {
 
         late AppViewModel vm;
         await tester.runAsync(() async {
-          final db = await DatabaseService.createInMemory(seedDemoData: true);
+          final db = await createTestDb(seedDemoData: true);
           final repo = MusicAcademyRepository(databaseService: db);
           vm = AppViewModel(repository: repo);
           await vm.loadAll();
@@ -1272,7 +1276,7 @@ void main() {
 
         late AppViewModel vm;
         await tester.runAsync(() async {
-          final db = await DatabaseService.createInMemory(seedDemoData: true);
+          final db = await createTestDb(seedDemoData: true);
           final repo = MusicAcademyRepository(databaseService: db);
           vm = AppViewModel(repository: repo);
           await vm.loadAll();
@@ -1306,6 +1310,241 @@ void main() {
         await tester.tap(find.text('Sistema'));
         await tester.pumpAndSettle();
         expect(find.text('Personalizar Academia y Tema'), findsOneWidget);
+      },
+    );
+
+    test('Serie financiera de 6 meses agrupa ingresos y gastos', () async {
+      final db = await createTestDb(seedDemoData: true);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      expect(vm.monthlyFinanceSeries.length, 6);
+      final currentPoint = vm.monthlyFinanceSeries.last;
+      expect(currentPoint.periodMonth, vm.selectedPeriodMonth);
+      expect(
+        currentPoint.income + currentPoint.expenses,
+        greaterThanOrEqualTo(0),
+      );
+    });
+
+    test('Pausar y reactivar estudiante con filtro Pausados', () async {
+      final db = await createTestDb(seedDemoData: false);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      final studentId = await vm.createStudent(
+        fullName: 'Sofía Pausada',
+        phone: '3001119988',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Piano / Teclado',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 160000,
+        generalNotes: '',
+        initialCycleTitle: 'Mensualidad',
+      );
+      expect(vm.students.any((s) => s.id == studentId), isTrue);
+      expect(vm.pausedStudents, isEmpty);
+
+      await vm.setStudentActive(studentId, isActive: false);
+      expect(vm.students.any((s) => s.id == studentId), isFalse);
+      expect(vm.pausedStudents.any((s) => s.id == studentId), isTrue);
+
+      vm.setShowPausedStudents(true);
+      expect(vm.filteredStudents.any((s) => s.id == studentId), isTrue);
+
+      await vm.setStudentActive(studentId, isActive: true);
+      expect(vm.students.any((s) => s.id == studentId), isTrue);
+      expect(vm.pausedStudents, isEmpty);
+    });
+
+    test('Comprobante de pago por WhatsApp incluye monto, método y saldo', () async {
+      final db = await createTestDb(seedDemoData: false);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      final studentId = await vm.createStudent(
+        fullName: 'Mateo Recibo',
+        phone: '3002223344',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Guitarra',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 160000,
+        generalNotes: '',
+        initialCycleTitle: 'Mensualidad',
+        initialPaymentAmount: 80000,
+        initialPaymentMethod: 'Nequi',
+      );
+      final student = vm.findStudentById(studentId)!;
+      final receipt = WhatsAppTemplateService.buildPaymentReceiptMessage(
+        student: student,
+        settings: vm.settings,
+        amount: 80000,
+        method: 'Nequi',
+        paymentDate: '2026-12-03',
+        notes: 'Abono quincena',
+      );
+
+      expect(receipt, contains('comprobante de pago'));
+      expect(receipt, contains('Mateo Recibo'));
+      expect(receipt, contains('Nequi'));
+      expect(receipt, contains('80.000'));
+    });
+
+    test('Detector de cruces de horario detecta salón y profe ocupado', () async {
+      final db = await createTestDb(seedDemoData: false);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      await vm.saveClassSchedule(
+        title: 'Grupo Lunes',
+        dayOfWeek: 1,
+        startTime: '17:00',
+        durationMinutes: 60,
+        roomName: 'Salón 1',
+        teacherId: 1,
+        instrument: 'Guitarra',
+        enrolledStudentIds: const [],
+      );
+
+      final conflicts = vm.findScheduleConflicts(
+        dayOfWeek: 1,
+        startTime: '17:30',
+        durationMinutes: 60,
+        teacherId: 1,
+        roomName: 'Salón 1',
+      );
+      expect(conflicts, isNotEmpty);
+      expect(conflicts.first.reason, contains('Profe'));
+
+      final noConflict = vm.findScheduleConflicts(
+        dayOfWeek: 1,
+        startTime: '18:00',
+        durationMinutes: 60,
+        teacherId: 1,
+        roomName: 'Salón 1',
+      );
+      expect(noConflict, isEmpty);
+    });
+
+    test('Asistencia rápida 1-tap con deshacer y notas pedagógicas', () async {
+      final db = await createTestDb(seedDemoData: false);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      final studentId = await vm.createStudent(
+        fullName: 'Lucía Swipe',
+        phone: '3004445566',
+        guardianName: '',
+        guardianPhone: '',
+        modality: Modality.academia,
+        instrument: 'Técnica Vocal / Canto',
+        teacherId: 1,
+        billingType: BillingType.pack,
+        packSize: 4,
+        price: 160000,
+        generalNotes: 'Inicial',
+        initialCycleTitle: 'Mensualidad',
+      );
+      var student = vm.findStudentById(studentId)!;
+      expect(student.classesTaken, 0);
+
+      final sessionId = await vm.recordQuickAttendance(student);
+      expect(sessionId, isNotNull);
+      student = vm.findStudentById(studentId)!;
+      expect(student.classesTaken, 1);
+
+      await vm.deleteClassSession(sessionId!, student.activeCycle!.id);
+      student = vm.findStudentById(studentId)!;
+      expect(student.classesTaken, 0);
+
+      await vm.updateStudentNotes(studentId, 'Trabajando respiración');
+      student = vm.findStudentById(studentId)!;
+      expect(student.generalNotes, 'Trabajando respiración');
+    });
+
+    test('MonthlyReportService genera resumen WhatsApp y CSV válidos', () async {
+      final db = await createTestDb(seedDemoData: true);
+      final repo = MusicAcademyRepository(databaseService: db);
+      final vm = AppViewModel(repository: repo);
+      await vm.loadAll();
+
+      final summary = MonthlyReportService.buildWhatsAppSummary(
+        settings: vm.settings,
+        periodLabel: 'Diciembre 2026',
+        summary: vm.financialSummary,
+        payrolls: vm.teacherPayrolls,
+        activeStudentsCount: vm.students.length,
+        pausedStudentsCount: vm.pausedStudents.length,
+      );
+      final csv = MonthlyReportService.buildCsvReport(
+        periodLabel: 'Diciembre 2026',
+        payments: vm.allPayments,
+        expenses: vm.expenses,
+        summary: vm.financialSummary,
+      );
+
+      expect(summary, contains('Cierre Financiero'));
+      expect(summary, contains('Diciembre 2026'));
+      expect(
+        csv,
+        contains('Tipo,Fecha,Concepto/Estudiante,Categoria/Metodo,Modalidad,Valor'),
+      );
+      expect(csv, contains('Utilidad Neta'));
+    });
+
+    testWidgets(
+      'Búsqueda global y gráfica financiera sin overflow en 360x780 (Light)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        late AppViewModel vm;
+        await tester.runAsync(() async {
+          final db = await createTestDb(seedDemoData: true);
+          final repo = MusicAcademyRepository(databaseService: db);
+          vm = AppViewModel(repository: repo);
+          await vm.loadAll();
+          await vm.setThemeMode('light');
+        });
+
+        await tester.pumpWidget(MusicAcademyApp(viewModel: vm));
+        await tester.pumpAndSettle();
+
+        // Abrir Búsqueda Global desde AppBar
+        await tester.tap(find.byIcon(Icons.search_rounded));
+        await tester.pumpAndSettle();
+        expect(find.text('Búsqueda Rápida'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await tester.pumpAndSettle();
+
+        // Verificar gráfica financiera y modal de cierre en Finanzas -> Resumen
+        await tester.tap(find.text('Finanzas'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Últimos 6 meses'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Últimos 6 meses'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Exportar Cierre del Mes'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Exportar Cierre del Mes'), findsOneWidget);
       },
     );
   });

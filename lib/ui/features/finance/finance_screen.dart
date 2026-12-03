@@ -1,16 +1,21 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/models.dart';
+import '../../../domain/services/monthly_report_service.dart';
+import '../../../domain/services/whatsapp_template_service.dart';
 import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
 import '../../core/widgets/academy_card.dart';
+import '../../core/widgets/animated_cop_text.dart';
 import '../../core/widgets/app_bottom_sheet.dart';
+import '../../core/widgets/brand_icons.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/status_pill.dart';
 import '../../view_models/app_view_model.dart';
 import '../../view_models/update_view_model.dart';
 import '../schedule/schedule_modals.dart';
 import 'month_planning_modal.dart';
+import 'monthly_finance_chart.dart';
 
 class FinanceScreen extends StatefulWidget {
   const FinanceScreen({
@@ -26,112 +31,9 @@ class FinanceScreen extends StatefulWidget {
     BuildContext context, {
     required AppViewModel viewModel,
   }) async {
-    String selectedCategory = Expense.standardCategories[1]; // Arriendo
-    Modality selectedModality = Modality.academia;
-    final descriptionController = TextEditingController();
-    final amountController = TextEditingController();
-
     await showAppBottomSheet<void>(
       context: context,
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return AppBottomSheet(
-              title: 'Registrar Gasto / Egreso',
-              subtitle: 'Arriendo, nómina, instrumentos o servicios',
-              icon: Icons.add_card_rounded,
-              footer: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Guardar Gasto'),
-                  onPressed: () async {
-                    final amount =
-                        double.tryParse(amountController.text.trim()) ?? 0;
-                    if (amount <= 0) return;
-
-                    await viewModel.addExpense(
-                      category: selectedCategory,
-                      description:
-                          descriptionController.text.trim().isNotEmpty
-                              ? descriptionController.text.trim()
-                              : selectedCategory,
-                      amount: amount,
-                      modality: selectedModality,
-                    );
-                    if (sheetCtx.mounted) {
-                      Navigator.of(sheetCtx).pop();
-                    }
-                  },
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<Modality>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: Modality.academia,
-                          label: Text('Academia'),
-                        ),
-                        ButtonSegment(
-                          value: Modality.particular,
-                          label: Text('Particulares'),
-                        ),
-                      ],
-                      selected: {selectedModality},
-                      onSelectionChanged: (val) {
-                        setModalState(() => selectedModality = val.first);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: selectedCategory,
-                    decoration: const InputDecoration(
-                      labelText: 'Categoría del gasto',
-                    ),
-                    items:
-                        Expense.standardCategories.map((cat) {
-                          return DropdownMenuItem<String>(
-                            value: cat,
-                            child: Text(cat, overflow: TextOverflow.ellipsis),
-                          );
-                        }).toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setModalState(() => selectedCategory = val);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: amountController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: 'Valor en COP *',
-                      prefixText: r'$ ',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descriptionController,
-                    decoration: const InputDecoration(
-                      labelText: 'Descripción (opcional)',
-                      hintText: 'Ej. Arriendo local / Cuerdas de guitarra',
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => _AddExpenseSheet(viewModel: viewModel),
     );
   }
 
@@ -141,30 +43,338 @@ class FinanceScreen extends StatefulWidget {
   }) async {
     final jsonBackup = await viewModel.exportBackupJson();
     if (!context.mounted) return;
-    final importController = TextEditingController();
-
     await showAppBottomSheet<void>(
       context: context,
-      builder: (sheetCtx) {
-        return AppBottomSheet(
-          title: 'Copia de Seguridad (JSON)',
-          subtitle: 'Tus datos viven 100% en tu teléfono sin internet',
-          icon: Icons.backup_outlined,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (_) => _BackupSheet(
+        viewModel: viewModel,
+        jsonBackup: jsonBackup,
+      ),
+    );
+  }
+
+  static Future<void> showMonthlyReportModal(
+    BuildContext context, {
+    required AppViewModel viewModel,
+  }) async {
+    await showAppBottomSheet<void>(
+      context: context,
+      builder: (_) => _MonthlyReportSheet(viewModel: viewModel),
+    );
+  }
+
+  @override
+  State<FinanceScreen> createState() => _FinanceScreenState();
+}
+
+class _AddExpenseSheet extends StatefulWidget {
+  const _AddExpenseSheet({required this.viewModel});
+
+  final AppViewModel viewModel;
+
+  @override
+  State<_AddExpenseSheet> createState() => _AddExpenseSheetState();
+}
+
+class _AddExpenseSheetState extends State<_AddExpenseSheet> {
+  String _selectedCategory = Expense.standardCategories[1];
+  Modality _selectedModality = Modality.academia;
+  final TextEditingController _descriptionController = TextEditingController();
+  final TextEditingController _amountController = TextEditingController();
+
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBottomSheet(
+      title: 'Registrar Gasto / Egreso',
+      subtitle: 'Arriendo, nómina, instrumentos o servicios',
+      icon: Icons.add_card_rounded,
+      footer: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Guardar Gasto'),
+          onPressed: () async {
+            final amount =
+                double.tryParse(_amountController.text.trim()) ?? 0;
+            if (amount <= 0) return;
+
+            await widget.viewModel.addExpense(
+              category: _selectedCategory,
+              description:
+                  _descriptionController.text.trim().isNotEmpty
+                      ? _descriptionController.text.trim()
+                      : _selectedCategory,
+              amount: amount,
+              modality: _selectedModality,
+            );
+            if (context.mounted) {
+              Navigator.of(context).pop();
+            }
+          },
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<Modality>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: Modality.academia,
+                  label: Text('Academia'),
+                ),
+                ButtonSegment(
+                  value: Modality.particular,
+                  label: Text('Particulares'),
+                ),
+              ],
+              selected: {_selectedModality},
+              onSelectionChanged: (val) {
+                setState(() => _selectedModality = val.first);
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _selectedCategory,
+            decoration: const InputDecoration(
+              labelText: 'Categoría del gasto',
+            ),
+            items:
+                Expense.standardCategories.map((cat) {
+                  return DropdownMenuItem<String>(
+                    value: cat,
+                    child: Text(cat, overflow: TextOverflow.ellipsis),
+                  );
+                }).toList(),
+            onChanged: (val) {
+              if (val != null) {
+                setState(() => _selectedCategory = val);
+              }
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _amountController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              labelText: 'Valor en COP *',
+              prefixText: r'$ ',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _descriptionController,
+            decoration: const InputDecoration(
+              labelText: 'Descripción (opcional)',
+              hintText: 'Ej. Arriendo local / Cuerdas de guitarra',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BackupSheet extends StatefulWidget {
+  const _BackupSheet({required this.viewModel, required this.jsonBackup});
+
+  final AppViewModel viewModel;
+  final String jsonBackup;
+
+  @override
+  State<_BackupSheet> createState() => _BackupSheetState();
+}
+
+class _BackupSheetState extends State<_BackupSheet> {
+  final TextEditingController _importController = TextEditingController();
+
+  @override
+  void dispose() {
+    _importController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messenger = ScaffoldMessenger.of(context);
+    return AppBottomSheet(
+      title: 'Copia de Seguridad (JSON)',
+      subtitle: 'Tus datos viven 100% en tu teléfono sin internet',
+      icon: Icons.backup_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: const Icon(Icons.copy_all_rounded),
+              label: const Text('Copiar Respaldo Completo'),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: widget.jsonBackup));
+                if (context.mounted) {
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Copia de seguridad copiada al portapapeles',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          Text(
+            'Restaurar desde una copia de seguridad',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _importController,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: 'Pega aquí el contenido JSON de tu respaldo...',
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonal(
+              onPressed: () async {
+                final raw = _importController.text.trim();
+                if (raw.isEmpty) return;
+                try {
+                  await widget.viewModel.importBackupJson(raw);
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Copia de seguridad restaurada'),
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'El formato JSON no es válido. Verifica el texto pegado.',
+                        ),
+                      ),
+                    );
+                  }
+                }
+              },
+              child: const Text('Restaurar JSON'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MonthlyReportSheet extends StatelessWidget {
+  const _MonthlyReportSheet({required this.viewModel});
+
+  final AppViewModel viewModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.academyColors;
+    final periodLabel = PeriodHelper.formatMonth(viewModel.selectedPeriodMonth);
+    final summaryText = MonthlyReportService.buildWhatsAppSummary(
+      settings: viewModel.settings,
+      periodLabel: periodLabel,
+      summary: viewModel.financialSummary,
+      payrolls: viewModel.teacherPayrolls,
+      activeStudentsCount: viewModel.students.length,
+      pausedStudentsCount: viewModel.pausedStudents.length,
+    );
+    final csvText = MonthlyReportService.buildCsvReport(
+      periodLabel: periodLabel,
+      payments: viewModel.allPayments,
+      expenses: viewModel.expenses,
+      summary: viewModel.financialSummary,
+    );
+
+    return AppBottomSheet(
+      title: 'Cierre del Mes • $periodLabel',
+      subtitle: 'Comparte el resumen o copia la tabla para Excel / Sheets',
+      icon: Icons.summarize_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.surfaceSubtle,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.borderSubtle),
+            ),
+            child: SelectableText(
+              summaryText,
+              style: const TextStyle(fontSize: 12.5, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
             children: [
-              SizedBox(
-                width: double.infinity,
+              Expanded(
                 child: FilledButton.icon(
-                  icon: const Icon(Icons.copy_all_rounded),
-                  label: const Text('Copiar Respaldo Completo'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.whatsapp,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const WhatsAppBrandIcon(size: 18),
+                  label: const Text('Enviar Resumen'),
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: jsonBackup));
-                    if (sheetCtx.mounted) {
+                    final opened = await WhatsAppTemplateService.openWhatsApp(
+                      rawPhone: viewModel.settings.ownerPhone,
+                      message: summaryText,
+                      countryCode: viewModel.settings.countryCode,
+                    );
+                    if (!opened && context.mounted) {
+                      await Clipboard.setData(ClipboardData(text: summaryText));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Resumen copiado al portapapeles para compartir',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.table_chart_outlined, size: 18),
+                  label: const Text('Copiar CSV'),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: csvText));
+                    if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Copia de seguridad copiada al portapapeles',
+                            'Reporte CSV copiado (listo para pegar en Excel o Sheets)',
                           ),
                         ),
                       );
@@ -172,62 +382,12 @@ class FinanceScreen extends StatefulWidget {
                   },
                 ),
               ),
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 14),
-              Text(
-                'Restaurar desde una copia de seguridad',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: importController,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  hintText: 'Pega aquí el contenido JSON de tu respaldo...',
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.tonal(
-                  onPressed: () async {
-                    final raw = importController.text.trim();
-                    if (raw.isEmpty) return;
-                    try {
-                      await viewModel.importBackupJson(raw);
-                      if (sheetCtx.mounted) {
-                        Navigator.of(sheetCtx).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Copia de seguridad restaurada'),
-                          ),
-                        );
-                      }
-                    } catch (_) {
-                      if (sheetCtx.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'El formato JSON no es válido. Verifica el texto pegado.',
-                            ),
-                          ),
-                        );
-                      }
-                    }
-                  },
-                  child: const Text('Restaurar JSON'),
-                ),
-              ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
-
-  @override
-  State<FinanceScreen> createState() => _FinanceScreenState();
 }
 
 class _FinanceScreenState extends State<FinanceScreen> {
@@ -310,8 +470,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
-                CopFormatter.format(summary.netProfit),
+              AnimatedCopText(
+                amount: summary.netProfit,
                 style: AppTheme.tabular(
                   const TextStyle(
                     color: Colors.white,
@@ -520,32 +680,32 @@ class _FinanceScreenState extends State<FinanceScreen> {
           ],
         ),
         const SizedBox(height: 12),
+        MonthlyFinanceChart(points: widget.viewModel.monthlyFinanceSeries),
+        const SizedBox(height: 12),
         AcademyCard(
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
               Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.add_card_rounded, size: 18),
-                  label: const Text('Registrar Gasto'),
+                child: FilledButton.tonalIcon(
+                  icon: const Icon(Icons.summarize_outlined, size: 18),
+                  label: const Text('Exportar Cierre del Mes'),
                   onPressed:
-                      () => FinanceScreen.showAddExpenseModal(
+                      () => FinanceScreen.showMonthlyReportModal(
                         context,
                         viewModel: widget.viewModel,
                       ),
                 ),
               ),
               const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.backup_outlined, size: 18),
-                  label: const Text('Respaldo JSON'),
-                  onPressed:
-                      () => FinanceScreen.showBackupModal(
-                        context,
-                        viewModel: widget.viewModel,
-                      ),
-                ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.backup_outlined, size: 18),
+                label: const Text('JSON'),
+                onPressed:
+                    () => FinanceScreen.showBackupModal(
+                      context,
+                      viewModel: widget.viewModel,
+                    ),
               ),
             ],
           ),
@@ -697,11 +857,14 @@ class _FinanceScreenState extends State<FinanceScreen> {
                     CircleAvatar(
                       radius: 18,
                       backgroundColor: c.successContainer,
-                      child: Icon(
-                        Icons.south_west_rounded,
-                        color: c.success,
-                        size: 18,
-                      ),
+                      child:
+                          isNequiMethod(p.method)
+                              ? const NequiBrandIcon(size: 18)
+                              : Icon(
+                                Icons.south_west_rounded,
+                                color: c.success,
+                                size: 18,
+                              ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(

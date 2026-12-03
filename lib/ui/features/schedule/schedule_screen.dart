@@ -53,7 +53,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
-        // Selector Horarios | Bitácora + Salones + Agendar
+        // Selector Horarios | Bitácora + Salones
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -72,31 +72,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 setState(() => _selectedMode = v.first);
               },
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.meeting_room_outlined, size: 17),
+              label: const Text('Salones'),
+              onPressed:
+                  () => ScheduleModals.showRoomsManagerModal(
+                    context,
+                    viewModel: widget.viewModel,
                   ),
-                  icon: const Icon(Icons.meeting_room_outlined, size: 17),
-                  label: const Text('Salones'),
-                  onPressed:
-                      () => ScheduleModals.showRoomsManagerModal(
-                        context,
-                        viewModel: widget.viewModel,
-                      ),
-                ),
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  icon: const Icon(Icons.add_alarm_rounded, size: 17),
-                  label: const Text('Agendar Horario'),
-                  onPressed: _showAddScheduleModal,
-                ),
-              ],
             ),
           ],
         ),

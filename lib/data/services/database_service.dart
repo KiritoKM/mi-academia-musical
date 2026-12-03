@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sqflite/sqflite.dart';
 import '../../domain/models/models.dart';
 
 class DatabaseService {
@@ -17,16 +15,18 @@ class DatabaseService {
   }
 
   static Future<DatabaseService> createInMemory({
+    DatabaseFactory? factory,
     bool seedDemoData = false,
     bool onboardingCompleted = true,
   }) async {
-    sqfliteFfiInit();
-    await databaseFactoryFfi.deleteDatabase(inMemoryDatabasePath);
-    final db = await databaseFactoryFfi.openDatabase(
+    final dbFactory = factory ?? databaseFactory;
+    await dbFactory.deleteDatabase(inMemoryDatabasePath);
+    final db = await dbFactory.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
         version: 4,
         singleInstance: false,
+        onOpen: _ensureIndexes,
         onCreate: (db, version) async {
           await _createSchema(db);
           await _seedInitialSettingsAndOwner(
@@ -56,17 +56,13 @@ class DatabaseService {
   }
 
   Future<Database> _initDatabase() async {
-    if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-    }
-
     final dbFolder = await getDatabasesPath();
     final dbPath = p.join(dbFolder, 'music_academy_manager.db');
 
     return openDatabase(
       dbPath,
       version: 4,
+      onOpen: _ensureIndexes,
       onCreate: (db, version) async {
         await _createSchema(db);
         await _seedInitialSettingsAndOwner(db, onboardingCompleted: false);
@@ -85,6 +81,27 @@ class DatabaseService {
           await upgradeSchemaToV4(db);
         }
       },
+    );
+  }
+
+  static Future<void> _ensureIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_billing_cycles_student_active ON billing_cycles(student_id, is_active)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_billing_cycles_period ON billing_cycles(period_month, status)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_class_sessions_student ON class_sessions(student_id, session_date)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_class_sessions_teacher_paid ON class_sessions(teacher_id, teacher_paid)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_payments_student ON payment_transactions(student_id, payment_date)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_enrollments_schedule_student ON schedule_enrollments(schedule_id, student_id)',
     );
   }
 

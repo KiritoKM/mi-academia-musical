@@ -5,6 +5,7 @@ import '../../view_models/app_view_model.dart';
 import '../app_theme.dart';
 import '../modals/action_modals.dart';
 import 'academy_card.dart';
+import 'brand_icons.dart';
 import 'class_beat_bar.dart';
 import 'status_pill.dart';
 
@@ -30,7 +31,7 @@ class StudentCard extends StatelessWidget {
     final modalityColor = AppTheme.modalityColorOf(context, student.modality);
     final modalityBg = AppTheme.modalityContainerOf(context, student.modality);
 
-    return AcademyCard(
+    final card = AcademyCard(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 6),
       onTap: onTap,
@@ -75,10 +76,15 @@ class StudentCard extends StatelessWidget {
                         const SizedBox(width: 6),
                         Flexible(
                           child: StatusPill(
-                            label: status.label,
-                            foregroundColor: statusColor,
-                            backgroundColor: statusBg,
-                            icon: AppTheme.paymentStatusIcon(status),
+                            label: student.isActive ? status.label : 'Pausado',
+                            foregroundColor:
+                                student.isActive ? statusColor : c.textSecondary,
+                            backgroundColor:
+                                student.isActive ? statusBg : c.surfaceSubtle,
+                            icon:
+                                student.isActive
+                                    ? AppTheme.paymentStatusIcon(status)
+                                    : Icons.pause_circle_outline_rounded,
                             fontSize: 11,
                           ),
                         ),
@@ -186,19 +192,33 @@ class StudentCard extends StatelessWidget {
           // Fila 3: Acciones rápidas integradas sin bordes pesados
           Row(
             children: [
-              Expanded(
-                child: _QuickCardAction(
-                  icon: Icons.check_circle_outline_rounded,
-                  label: '+ Clase',
-                  color: Theme.of(context).colorScheme.primary,
-                  onTap:
-                      () => ActionModals.showRecordClassModal(
-                        context,
-                        viewModel: viewModel,
-                        student: student,
-                      ),
+              if (!student.isActive)
+                Expanded(
+                  child: _QuickCardAction(
+                    icon: Icons.play_circle_outline_rounded,
+                    label: 'Reactivar',
+                    color: c.success,
+                    onTap:
+                        () => viewModel.setStudentActive(
+                          student.id,
+                          isActive: true,
+                        ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: _QuickCardAction(
+                    icon: Icons.check_circle_outline_rounded,
+                    label: '+ Clase',
+                    color: Theme.of(context).colorScheme.primary,
+                    onTap:
+                        () => ActionModals.showRecordClassModal(
+                          context,
+                          viewModel: viewModel,
+                          student: student,
+                        ),
+                  ),
                 ),
-              ),
               Expanded(
                 child: _QuickCardAction(
                   icon: Icons.payments_outlined,
@@ -214,7 +234,7 @@ class StudentCard extends StatelessWidget {
               ),
               Expanded(
                 child: _QuickCardAction(
-                  icon: Icons.chat_rounded,
+                  iconWidget: const WhatsAppBrandIcon(size: 16),
                   label: 'WhatsApp',
                   color: c.whatsapp,
                   onTap:
@@ -230,18 +250,72 @@ class StudentCard extends StatelessWidget {
         ],
       ),
     );
+
+    if (!student.isActive || cycle == null) {
+      return card;
+    }
+
+    return Dismissible(
+      key: ValueKey('student-swipe-${student.id}-${cycle.id}'),
+      direction: DismissDirection.startToEnd,
+      confirmDismiss: (_) async {
+        HapticFeedback.mediumImpact();
+        final messenger = ScaffoldMessenger.of(context);
+        final sessionId = await viewModel.recordQuickAttendance(student);
+        if (sessionId != null) {
+          messenger.clearSnackBars();
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text('Clase vista registrada para ${student.fullName}'),
+              action: SnackBarAction(
+                label: 'Deshacer',
+                onPressed: () {
+                  viewModel.deleteClassSession(sessionId, cycle.id);
+                },
+              ),
+            ),
+          );
+        }
+        return false;
+      },
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: c.successContainer,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        alignment: Alignment.centerLeft,
+        child: Row(
+          children: [
+            Icon(Icons.check_circle_rounded, color: c.success),
+            const SizedBox(width: 8),
+            Text(
+              '+1 Clase Vista',
+              style: TextStyle(
+                color: c.success,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+      child: card,
+    );
   }
 }
 
 class _QuickCardAction extends StatelessWidget {
   const _QuickCardAction({
-    required this.icon,
+    this.icon,
+    this.iconWidget,
     required this.label,
     required this.color,
     required this.onTap,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? iconWidget;
   final String label;
   final Color color;
   final VoidCallback onTap;
@@ -259,7 +333,7 @@ class _QuickCardAction extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 16, color: color),
+            iconWidget ?? Icon(icon, size: 16, color: color),
             const SizedBox(width: 5),
             Flexible(
               child: Text(

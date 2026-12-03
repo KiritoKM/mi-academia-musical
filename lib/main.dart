@@ -5,6 +5,7 @@ import 'data/repositories/music_academy_repository.dart';
 import 'data/services/database_service.dart';
 import 'ui/core/app_theme.dart';
 import 'ui/core/modals/action_modals.dart';
+import 'ui/core/modals/global_search_sheet.dart';
 import 'ui/core/widgets/app_loading_screen.dart';
 import 'ui/core/widgets/update_banner.dart';
 import 'ui/features/dashboard/dashboard_screen.dart';
@@ -116,7 +117,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         switch (_selectedIndex) {
           2 => (
             Icons.add_alarm_rounded,
-            'Horario',
+            'Agendar Horario',
             () => ScheduleModals.showClassScheduleFormModal(
               context,
               viewModel: widget.viewModel,
@@ -124,7 +125,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
           3 => (
             Icons.person_add_alt_1_rounded,
-            'Profe',
+            'Agregar Profe',
             () => TeachersScreen.showTeacherFormModal(
               context,
               viewModel: widget.viewModel,
@@ -284,6 +285,16 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Buscar en la academia',
+                icon: const Icon(Icons.search_rounded),
+                onPressed:
+                    () => GlobalSearchSheet.show(
+                      context,
+                      viewModel: widget.viewModel,
+                      onSelectTab: _setTab,
+                    ),
+              ),
               IconButton(
                 tooltip: 'Personalizar Academia y Tema',
                 icon: const Icon(Icons.tune_rounded),

@@ -194,17 +194,14 @@ class MusicAcademyRepository {
 
     final activeCycleRows = await db.query(
       'billing_cycles',
-      orderBy: 'is_active DESC, id DESC',
+      where: 'is_active = 1',
+      orderBy: 'id DESC',
     );
 
     final activeCycleByStudent = <int, BillingCycle>{};
     for (final row in activeCycleRows) {
       final cycle = BillingCycle.fromMap(row);
-      if (cycle.isActive || !activeCycleByStudent.containsKey(cycle.studentId)) {
-        if (cycle.isActive) {
-          activeCycleByStudent.putIfAbsent(cycle.studentId, () => cycle);
-        }
-      }
+      activeCycleByStudent.putIfAbsent(cycle.studentId, () => cycle);
     }
 
     final instRows = await db.rawQuery('''
@@ -621,6 +618,26 @@ class MusicAcademyRepository {
     await db.delete('students', where: 'id = ?', whereArgs: [studentId]);
   }
 
+  Future<void> setStudentActive(int studentId, {required bool isActive}) async {
+    final db = await _databaseService.database;
+    await db.update(
+      'students',
+      {'is_active': isActive ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [studentId],
+    );
+  }
+
+  Future<void> updateStudentGeneralNotes(int studentId, String notes) async {
+    final db = await _databaseService.database;
+    await db.update(
+      'students',
+      {'general_notes': notes.trim()},
+      where: 'id = ?',
+      whereArgs: [studentId],
+    );
+  }
+
   Future<List<BillingCycle>> getStudentCycles(int studentId) async {
     final db = await _databaseService.database;
     final rows = await db.query(
@@ -923,7 +940,7 @@ class MusicAcademyRepository {
   // REGISTRO DE CLASES, ASISTENCIA Y BITÁCORA PEDAGÓGICA
   // ---------------------------------------------------------------------------
 
-  Future<void> recordClassSession({
+  Future<int> recordClassSession({
     required int cycleId,
     required int studentId,
     required int teacherId,
@@ -939,8 +956,8 @@ class MusicAcademyRepository {
     final date = sessionDate ?? todayIso();
     final countsAsTaken = countsAsTakenOverride ?? status.defaultCountsAsTaken;
 
-    await db.transaction((txn) async {
-      await _insertClassSessionTxn(
+    return db.transaction((txn) async {
+      final sessionId = await _insertClassSessionTxn(
         txn,
         cycleId: cycleId,
         studentId: studentId,
@@ -954,6 +971,7 @@ class MusicAcademyRepository {
         instrument: instrument,
       );
       await _recalculateCycleClassesTaken(txn, cycleId);
+      return sessionId;
     });
   }
 
@@ -1002,7 +1020,7 @@ class MusicAcademyRepository {
     });
   }
 
-  Future<void> _insertClassSessionTxn(
+  Future<int> _insertClassSessionTxn(
     dynamic txn, {
     required int cycleId,
     required int studentId,
@@ -1097,7 +1115,7 @@ class MusicAcademyRepository {
       }
     }
 
-    await txn.insert('class_sessions', {
+    return txn.insert('class_sessions', {
       'cycle_id': cycleId,
       'student_id': studentId,
       'teacher_id': resolvedTeacherId,
@@ -1427,9 +1445,11 @@ class MusicAcademyRepository {
   // LIQUIDACIÓN DE PROFESORES DE LA ACADEMIA
   // ---------------------------------------------------------------------------
 
-  Future<List<TeacherPayrollSummary>> getTeacherPayrollSummaries() async {
+  Future<List<TeacherPayrollSummary>> getTeacherPayrollSummaries({
+    List<Teacher>? preloadedTeachers,
+  }) async {
     final db = await _databaseService.database;
-    final teachers = await getTeachers(onlyActive: true);
+    final teachers = preloadedTeachers ?? await getTeachers(onlyActive: true);
     if (teachers.isEmpty) return const [];
 
     final studentCountRows = await db.rawQuery('''
@@ -1790,6 +1810,67 @@ class MusicAcademyRepository {
       particularExpenses: particularExpenses,
       unpaidTeachersTotal: unpaidTeachersTotal,
     );
+  }
+
+  Future<List<MonthlyFinancePoint>> getMonthlyFinanceSeries({
+    int months = 6,
+    String? anchorMonth,
+  }) async {
+    final db = await _databaseService.database;
+    final baseMonth = anchorMonth ?? PeriodHelper.currentMonthIso();
+    final targetMonths = <String>[
+      for (int i = months - 1; i >= 0; i--)
+        PeriodHelper.addMonths(baseMonth, -i),
+    ];
+
+    final incomeRows = await db.rawQuery('''
+      SELECT substr(payment_date, 1, 7) AS ym, COALESCE(SUM(amount), 0) AS total
+      FROM payment_transactions
+      GROUP BY ym
+    ''');
+    final expenseRows = await db.rawQuery('''
+      SELECT substr(expense_date, 1, 7) AS ym, COALESCE(SUM(amount), 0) AS total
+      FROM expenses
+      GROUP BY ym
+    ''');
+
+    final incomeMap = <String, double>{
+      for (final r in incomeRows)
+        if (r['ym'] is String)
+          r['ym'] as String: (r['total'] as num?)?.toDouble() ?? 0.0,
+    };
+    final expenseMap = <String, double>{
+      for (final r in expenseRows)
+        if (r['ym'] is String)
+          r['ym'] as String: (r['total'] as num?)?.toDouble() ?? 0.0,
+    };
+
+    const shortNames = [
+      'Ene',
+      'Feb',
+      'Mar',
+      'Abr',
+      'May',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dic',
+    ];
+
+    return targetMonths.map((ym) {
+      final parts = ym.split('-');
+      final mIdx = (int.tryParse(parts.length == 2 ? parts[1] : '') ?? 1) - 1;
+      final label = shortNames[mIdx.clamp(0, 11)];
+      return MonthlyFinancePoint(
+        periodMonth: ym,
+        shortLabel: label,
+        income: incomeMap[ym] ?? 0.0,
+        expenses: expenseMap[ym] ?? 0.0,
+      );
+    }).toList();
   }
 
   // ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ enum AppUpdateState {
 }
 
 class UpdateViewModel extends ChangeNotifier {
-  UpdateViewModel({UpdateService? updateService, this.appVersion = '1.2.0'})
+  UpdateViewModel({UpdateService? updateService, this.appVersion = '1.3.0'})
     : _updateService = updateService ?? ShorebirdUpdateService();
 
   final UpdateService _updateService;

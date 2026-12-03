@@ -4,6 +4,8 @@ import '../../../domain/models/models.dart';
 import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
 import '../../core/widgets/academy_card.dart';
+import '../../core/widgets/animated_cop_text.dart';
+import '../../core/widgets/brand_icons.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/section_header.dart';
 import '../../view_models/app_view_model.dart';
@@ -195,10 +197,8 @@ class DashboardScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          CopFormatter.format(
-                            viewModel.contextPendingReceivables,
-                          ),
+                        AnimatedCopText(
+                          amount: viewModel.contextPendingReceivables,
                           style: AppTheme.tabular(
                             const TextStyle(
                               fontSize: 26,
@@ -583,7 +583,7 @@ class DashboardScreen extends StatelessWidget {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: 'Recordar por WhatsApp',
-                    icon: Icon(Icons.chat_rounded, color: c.whatsapp),
+                    icon: const WhatsAppBrandIcon(size: 20),
                     onPressed:
                         () => ActionModals.showWhatsAppModal(
                           context,

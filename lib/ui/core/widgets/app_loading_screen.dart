@@ -17,18 +17,14 @@ class AppLoadingScreen extends StatefulWidget {
 class _AppLoadingScreenState extends State<AppLoadingScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulseController;
-  late final Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
-    _scaleAnimation = Tween<double>(begin: 0.97, end: 1.03).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
   }
 
   @override
@@ -49,14 +45,19 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 ScaleTransition(
-                  scale: _scaleAnimation,
+                  scale: Tween<double>(begin: 0.97, end: 1.03).animate(
+                    CurvedAnimation(
+                      parent: _pulseController,
+                      curve: Curves.easeInOut,
+                    ),
+                  ),
                   child: Container(
-                    width: 180,
-                    height: 180,
+                    width: 172,
+                    height: 172,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: const Color(0xFFF0BC5E).withValues(alpha: 0.35),
+                        color: const Color(0xFFF0BC5E).withValues(alpha: 0.4),
                         width: 2,
                       ),
                     ),
@@ -67,14 +68,14 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
                         errorBuilder:
                             (_, _, _) => const Icon(
                               Icons.music_note_rounded,
-                              size: 76,
+                              size: 72,
                               color: Color(0xFFF0BC5E),
                             ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 26),
                 Text(
                   widget.academyName,
                   textAlign: TextAlign.center,
@@ -90,28 +91,49 @@ class _AppLoadingScreenState extends State<AppLoadingScreen>
                   widget.subtitle,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
+                    color: Colors.white.withValues(alpha: 0.74),
                     fontSize: 13.5,
                   ),
                 ),
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 150,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: const LinearProgressIndicator(
-                      minHeight: 4,
-                      backgroundColor: Color(0xFF28357A),
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        Color(0xFFF0BC5E),
-                      ),
-                    ),
-                  ),
+                const SizedBox(height: 24),
+                AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (context, _) {
+                    final t = _pulseController.value;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _EqualizerBar(height: 10 + 14 * t),
+                        const SizedBox(width: 5),
+                        _EqualizerBar(height: 24 - 14 * t),
+                        const SizedBox(width: 5),
+                        _EqualizerBar(height: 12 + 12 * (1 - (t - 0.5).abs() * 2)),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _EqualizerBar extends StatelessWidget {
+  const _EqualizerBar({required this.height});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 5,
+      height: height,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0BC5E),
+        borderRadius: BorderRadius.circular(999),
       ),
     );
   }

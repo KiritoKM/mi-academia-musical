@@ -4,6 +4,7 @@ import '../../../domain/models/models.dart';
 import '../../view_models/app_view_model.dart';
 import '../app_theme.dart';
 import '../widgets/app_bottom_sheet.dart';
+import '../widgets/brand_icons.dart';
 
 class StudentFormModal {
   static Future<void> show(
@@ -11,114 +12,190 @@ class StudentFormModal {
     required AppViewModel viewModel,
     Student? existingStudent,
   }) async {
-    final isEditing = existingStudent != null;
-    final nameController = TextEditingController(
+    await showAppBottomSheet<void>(
+      context: context,
+      builder: (_) => _StudentFormSheet(
+        viewModel: viewModel,
+        existingStudent: existingStudent,
+      ),
+    );
+  }
+}
+
+class _StudentFormSheet extends StatefulWidget {
+  final AppViewModel viewModel;
+  final Student? existingStudent;
+
+  const _StudentFormSheet({
+    required this.viewModel,
+    this.existingStudent,
+  });
+
+  @override
+  State<_StudentFormSheet> createState() => _StudentFormSheetState();
+}
+
+class _StudentFormSheetState extends State<_StudentFormSheet> {
+  late final bool isEditing;
+  late final TextEditingController nameController;
+  late final TextEditingController phoneController;
+  late final TextEditingController guardianNameController;
+  late final TextEditingController guardianPhoneController;
+  late final TextEditingController instrumentController;
+  late final TextEditingController packSizeController;
+  late final TextEditingController priceController;
+  late final TextEditingController customTeacherRateController;
+  late final TextEditingController notesController;
+  late final TextEditingController initialPaymentController;
+  late final TextEditingController scheduleTimeController;
+  late final TextEditingController scheduleRoomController;
+  late final TextEditingController customInstrumentController;
+  late final TextEditingController scholarshipPercentController;
+  late final TextEditingController scholarshipReasonController;
+
+  late String initialPaymentMethod;
+  late bool addInitialSchedule;
+  late bool showGuardianAndNotes;
+  late final Set<int> selectedDaysOfWeek;
+  final Set<int> selectedExistingScheduleIds = <int>{};
+  int? selectedScheduleRoomId;
+  late final Set<String> selectedInstruments;
+  late final Map<String, int> teacherByInstrument;
+  late bool isScholarship;
+  late Modality selectedModality;
+  late BillingType selectedBillingType;
+  late int selectedTeacherId;
+  bool updateActiveCycleOnEdit = true;
+
+  AppViewModel get viewModel => widget.viewModel;
+  Student? get existingStudent => widget.existingStudent;
+
+  void setModalState(VoidCallback fn) => setState(fn);
+
+  @override
+  void initState() {
+    super.initState();
+    isEditing = existingStudent != null;
+    nameController = TextEditingController(
       text: existingStudent?.fullName ?? '',
     );
-    final phoneController = TextEditingController(
+    phoneController = TextEditingController(
       text: existingStudent?.phone ?? '',
     );
-    final guardianNameController = TextEditingController(
+    guardianNameController = TextEditingController(
       text: existingStudent?.guardianName ?? '',
     );
-    final guardianPhoneController = TextEditingController(
+    guardianPhoneController = TextEditingController(
       text: existingStudent?.guardianPhone ?? '',
     );
-    final instrumentController = TextEditingController(
+    instrumentController = TextEditingController(
       text: existingStudent?.instrument ?? 'Guitarra',
     );
-    final packSizeController = TextEditingController(
+    packSizeController = TextEditingController(
       text:
           (existingStudent?.defaultPackSize ??
                   viewModel.settings.defaultMonthlyClasses)
               .toString(),
     );
-    final priceController = TextEditingController(
+    priceController = TextEditingController(
       text: (existingStudent?.defaultPrice ?? 160000).round().toString(),
     );
-    final customTeacherRateController = TextEditingController(
+    customTeacherRateController = TextEditingController(
       text:
           existingStudent?.customTeacherRate != null
               ? existingStudent!.customTeacherRate!.round().toString()
               : '',
     );
-    final notesController = TextEditingController(
+    notesController = TextEditingController(
       text: existingStudent?.generalNotes ?? '',
     );
-
-    final initialPaymentController = TextEditingController(text: '0');
-    String initialPaymentMethod = PaymentTransaction.colombianMethods.first;
-    bool addInitialSchedule = true;
-    bool showGuardianAndNotes =
+    initialPaymentController = TextEditingController(text: '0');
+    initialPaymentMethod = PaymentTransaction.colombianMethods.first;
+    addInitialSchedule = true;
+    showGuardianAndNotes =
         isEditing &&
-        (existingStudent.guardianName.trim().isNotEmpty ||
-            existingStudent.guardianPhone.trim().isNotEmpty ||
-            existingStudent.generalNotes.trim().isNotEmpty);
+        (existingStudent!.guardianName.trim().isNotEmpty ||
+            existingStudent!.guardianPhone.trim().isNotEmpty ||
+            existingStudent!.generalNotes.trim().isNotEmpty);
 
-    final selectedDaysOfWeek = <int>{DateTime.now().weekday};
-    final selectedExistingScheduleIds = <int>{};
-    final scheduleTimeController = TextEditingController(text: '16:00');
-    final scheduleRoomController = TextEditingController(
+    selectedDaysOfWeek = <int>{DateTime.now().weekday};
+    scheduleTimeController = TextEditingController(text: '16:00');
+    scheduleRoomController = TextEditingController(
       text:
           viewModel.rooms.isNotEmpty
               ? viewModel.rooms.first.name
               : 'Salón 1',
     );
-    int? selectedScheduleRoomId =
+    selectedScheduleRoomId =
         viewModel.rooms.isNotEmpty ? viewModel.rooms.first.id : null;
 
-    final selectedInstruments = <String>{
+    selectedInstruments = <String>{
       if (existingStudent != null)
-        ...existingStudent.instrumentList
+        ...existingStudent!.instrumentList
       else
         'Guitarra',
     };
-    final customInstrumentController = TextEditingController();
-    final teacherByInstrument = <String, int>{
+    customInstrumentController = TextEditingController();
+    teacherByInstrument = <String, int>{
       if (existingStudent != null)
-        for (final si in existingStudent.enrolledInstruments)
+        for (final si in existingStudent!.enrolledInstruments)
           si.instrument: si.teacherId,
     };
 
-    bool isScholarship = existingStudent?.isScholarship ?? false;
-    final scholarshipPercentController = TextEditingController(
+    isScholarship = existingStudent?.isScholarship ?? false;
+    scholarshipPercentController = TextEditingController(
       text:
-          existingStudent != null && existingStudent.isScholarship
-              ? existingStudent.scholarshipPercent.round().toString()
+          existingStudent != null && existingStudent!.isScholarship
+              ? existingStudent!.scholarshipPercent.round().toString()
               : '100',
     );
-    final scholarshipReasonController = TextEditingController(
+    scholarshipReasonController = TextEditingController(
       text: existingStudent?.scholarshipReason ?? '',
     );
 
-    Modality selectedModality =
+    selectedModality =
         existingStudent?.modality ??
         (viewModel.modalityFilter ?? Modality.academia);
-    BillingType selectedBillingType =
+    selectedBillingType =
         existingStudent?.defaultBillingType ?? BillingType.pack;
-    int selectedTeacherId =
+    selectedTeacherId =
         existingStudent?.teacherId ??
         (viewModel.teachers.isNotEmpty ? viewModel.teachers.first.id : 1);
-    bool updateActiveCycleOnEdit = true;
+  }
 
-    await showAppBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final c = context.academyColors;
-            final cs = Theme.of(context).colorScheme;
-            final selectedTeacher = viewModel.findTeacherById(
-              selectedTeacherId,
-            );
-            final isExternalTeacher =
-                selectedTeacher != null && !selectedTeacher.isOwner;
+  @override
+  void dispose() {
+    nameController.dispose();
+    phoneController.dispose();
+    guardianNameController.dispose();
+    guardianPhoneController.dispose();
+    instrumentController.dispose();
+    packSizeController.dispose();
+    priceController.dispose();
+    customTeacherRateController.dispose();
+    notesController.dispose();
+    initialPaymentController.dispose();
+    scheduleTimeController.dispose();
+    scheduleRoomController.dispose();
+    customInstrumentController.dispose();
+    scholarshipPercentController.dispose();
+    scholarshipReasonController.dispose();
+    super.dispose();
+  }
 
-            return AppBottomSheet(
+  @override
+  Widget build(BuildContext context) {
+    final c = context.academyColors;
+    final cs = Theme.of(context).colorScheme;
+    final selectedTeacher = viewModel.findTeacherById(selectedTeacherId);
+    final isExternalTeacher =
+        selectedTeacher != null && !selectedTeacher.isOwner;
+
+    return AppBottomSheet(
               title: isEditing ? 'Editar Estudiante' : 'Nuevo Estudiante',
               subtitle:
                   isEditing
-                      ? existingStudent.fullName
+                      ? existingStudent!.fullName
                       : 'Perfil, plan de cobro y horario semanal',
               icon:
                   isEditing
@@ -176,7 +253,7 @@ class StudentFormModal {
 
                     if (isEditing) {
                       await viewModel.updateStudent(
-                        studentId: existingStudent.id,
+                        studentId: existingStudent!.id,
                         fullName: fullName,
                         phone: phoneController.text,
                         guardianName: guardianNameController.text,
@@ -259,8 +336,8 @@ class StudentFormModal {
                       );
                     }
 
-                    if (sheetContext.mounted) {
-                      Navigator.of(sheetContext).pop();
+                    if (context.mounted) {
+                      Navigator.of(context).pop();
                     }
                   },
                 ),
@@ -763,6 +840,10 @@ class StudentFormModal {
                       children:
                           PaymentTransaction.colombianMethods.map((m) {
                             return ChoiceChip(
+                              avatar:
+                                  isNequiMethod(m)
+                                      ? const NequiBrandIcon(size: 16)
+                                      : null,
                               label: Text(m),
                               selected: initialPaymentMethod == m,
                               onSelected: (_) {
@@ -1109,10 +1190,6 @@ class StudentFormModal {
                   ),
                 ],
               ),
-            );
-          },
-        );
-      },
     );
   }
 }

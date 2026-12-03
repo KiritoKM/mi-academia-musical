@@ -1,11 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/models.dart';
+import '../../../domain/services/whatsapp_template_service.dart';
 import '../../core/app_theme.dart';
 import '../../core/modals/action_modals.dart';
 import '../../core/widgets/academy_card.dart';
+import '../../core/widgets/app_bottom_sheet.dart';
+import '../../core/widgets/brand_icons.dart';
 import '../../core/widgets/class_beat_bar.dart';
 import '../../core/widgets/empty_state_view.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/status_pill.dart';
 import '../../view_models/app_view_model.dart';
 
@@ -92,57 +96,115 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       appBar: AppBar(
         title: Text(student.fullName),
         actions: [
-          IconButton(
-            tooltip: 'Editar estudiante',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed:
-                () => ActionModals.showStudentFormModal(
+          PopupMenuButton<String>(
+            tooltip: 'Opciones del estudiante',
+            onSelected: (value) async {
+              if (value == 'edit') {
+                await ActionModals.showStudentFormModal(
                   context,
                   viewModel: widget.viewModel,
                   existingStudent: student,
-                ),
-          ),
-          IconButton(
-            tooltip: 'Eliminar estudiante',
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder:
-                    (ctx) => AlertDialog(
-                      title: const Text('Eliminar Estudiante'),
-                      content: Text(
-                        '¿Seguro que deseas eliminar a ${student.fullName} y todo su historial?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(false),
-                          child: const Text('Cancelar'),
-                        ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: c.danger,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: () => Navigator.of(ctx).pop(true),
-                          child: const Text('Eliminar'),
-                        ),
-                      ],
-                    ),
-              );
-              if (confirm == true && context.mounted) {
-                await widget.viewModel.deleteStudent(student.id);
+                );
+              } else if (value == 'toggle_active') {
+                final nextActive = !student.isActive;
+                await widget.viewModel.setStudentActive(
+                  student.id,
+                  isActive: nextActive,
+                );
                 if (context.mounted) {
-                  Navigator.of(context).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        nextActive
+                            ? '${student.fullName} reactivado'
+                            : '${student.fullName} pausado',
+                      ),
+                    ),
+                  );
+                }
+              } else if (value == 'delete') {
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder:
+                      (ctx) => AlertDialog(
+                        title: const Text('Eliminar Estudiante'),
+                        content: Text(
+                          '¿Seguro que deseas eliminar a ${student.fullName} y todo su historial?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('Cancelar'),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: c.danger,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: const Text('Eliminar'),
+                          ),
+                        ],
+                      ),
+                );
+                if (confirm == true && context.mounted) {
+                  await widget.viewModel.deleteStudent(student.id);
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                  }
                 }
               }
             },
+            itemBuilder:
+                (_) => [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('Editar estudiante'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'toggle_active',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        student.isActive
+                            ? Icons.pause_circle_outline_rounded
+                            : Icons.play_circle_outline_rounded,
+                      ),
+                      title: Text(
+                        student.isActive
+                            ? 'Pausar alumno'
+                            : 'Reactivar alumno',
+                      ),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.delete_outline_rounded,
+                        color: c.danger,
+                      ),
+                      title: Text(
+                        'Eliminar estudiante',
+                        style: TextStyle(color: c.danger),
+                      ),
+                    ),
+                  ),
+                ],
           ),
         ],
       ),
       body:
           _loadingDetails
-              ? const Center(child: CircularProgressIndicator())
+              ? const StudentDetailSkeleton()
               : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 children: [
@@ -349,7 +411,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                             ),
                             Expanded(
                               child: _DetailActionButton(
-                                icon: Icons.chat_rounded,
+                                iconWidget: const WhatsAppBrandIcon(size: 20),
                                 label: 'WhatsApp',
                                 color: c.whatsapp,
                                 onTap:
@@ -495,6 +557,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
 
   Widget _buildPaymentsSection(BuildContext context) {
     final c = context.academyColors;
+    final student = widget.viewModel.findStudentById(widget.studentId);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -515,11 +578,14 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                   CircleAvatar(
                     radius: 18,
                     backgroundColor: c.successContainer,
-                    child: Icon(
-                      Icons.payments_rounded,
-                      color: c.success,
-                      size: 18,
-                    ),
+                    child:
+                        isNequiMethod(payment.method)
+                            ? const NequiBrandIcon(size: 20)
+                            : Icon(
+                              Icons.payments_rounded,
+                              color: c.success,
+                              size: 18,
+                            ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -545,6 +611,23 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                       ],
                     ),
                   ),
+                  if (student != null)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Enviar recibo por WhatsApp',
+                      icon: const WhatsAppBrandIcon(size: 18),
+                      onPressed:
+                          () => ActionModals.showWhatsAppModal(
+                            context,
+                            viewModel: widget.viewModel,
+                            student: student,
+                            initialType: WhatsAppTemplateType.paymentReceipt,
+                            initialAmount: payment.amount,
+                            initialMethod: payment.method,
+                            initialPaymentDate: payment.paymentDate,
+                            initialNotes: payment.notes,
+                          ),
+                    ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.delete_outline, size: 18),
@@ -677,15 +760,34 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Repertorio y Notas Pedagógicas',
-                style: Theme.of(context).textTheme.titleSmall,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Repertorio y Notas Pedagógicas',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed:
+                        () => showAppBottomSheet<void>(
+                          context: context,
+                          builder:
+                              (_) => _EditNotesSheet(
+                                viewModel: widget.viewModel,
+                                student: student,
+                              ),
+                        ),
+                    icon: const Icon(Icons.edit_note_rounded, size: 18),
+                    label: const Text('Editar notas'),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               Text(
                 student.generalNotes.trim().isNotEmpty
                     ? student.generalNotes
-                    : 'Sin notas registradas. Edita el estudiante para agregar repertorio, nivel u objetivos.',
+                    : 'Sin notas registradas. Toca "Editar notas" para agregar repertorio, nivel u objetivos.',
                 style: TextStyle(fontSize: 13, color: c.textSecondary),
               ),
             ],
@@ -696,15 +798,79 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   }
 }
 
+class _EditNotesSheet extends StatefulWidget {
+  const _EditNotesSheet({required this.viewModel, required this.student});
+
+  final AppViewModel viewModel;
+  final Student student;
+
+  @override
+  State<_EditNotesSheet> createState() => _EditNotesSheetState();
+}
+
+class _EditNotesSheetState extends State<_EditNotesSheet> {
+  late final TextEditingController _notesController;
+
+  @override
+  void initState() {
+    super.initState();
+    _notesController = TextEditingController(
+      text: widget.student.generalNotes,
+    );
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBottomSheet(
+      title: 'Notas Pedagógicas • ${widget.student.fullName}',
+      subtitle: 'Nivel, repertorio actual y objetivos',
+      icon: Icons.edit_note_rounded,
+      footer: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          icon: const Icon(Icons.check_circle_outline_rounded),
+          label: const Text('Guardar Notas'),
+          onPressed: () async {
+            await widget.viewModel.updateStudentNotes(
+              widget.student.id,
+              _notesController.text,
+            );
+            if (context.mounted) Navigator.of(context).pop();
+          },
+        ),
+      ),
+      child: TextField(
+        controller: _notesController,
+        maxLines: 5,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(
+          labelText: 'Repertorio y notas',
+          hintText: 'Ej. Trabajando arpegios en La menor y canción de grado',
+          prefixIcon: Icon(Icons.library_music_outlined),
+        ),
+      ),
+    );
+  }
+}
+
 class _DetailActionButton extends StatelessWidget {
   const _DetailActionButton({
-    required this.icon,
+    this.icon,
+    this.iconWidget,
     required this.label,
     required this.color,
     required this.onTap,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? iconWidget;
   final String label;
   final Color color;
   final VoidCallback onTap;
@@ -722,7 +888,7 @@ class _DetailActionButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 20, color: color),
+            iconWidget ?? Icon(icon, size: 20, color: color),
             const SizedBox(height: 4),
             Text(
               label,
